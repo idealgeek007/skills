@@ -3,7 +3,8 @@ name: atomic-commit
 description: >
   Atomic commit maker with ultra-compressed messages. Splits working changes into logically
   atomic commits, one concern per commit, each with a terse Conventional Commits message
-  (subject ≤50 chars, body only when "why" isn't obvious). Always takes a safety backup stash
+  (subject ≤50 chars, body only when "why" isn't obvious). Presents the full numbered commit
+  plan to the user for confirmation before committing. Always takes a safety backup stash
   first. Use when user says "write a commit", "commit", "commit message", "generate commit",
   "/commit", or invokes /atomic-commit. Auto-triggers when staging changes.
 ---
@@ -45,12 +46,40 @@ smallest set of self-contained, logically atomic commits:
 - Order commits so dependencies come first (e.g. new util before the code that uses it).
 - Prefer several small commits over one broad one. When in doubt, split.
 
-Stage each group precisely — `git add <path>` for whole files, `git add -p` (patch mode) to peel
-apart unrelated hunks in the same file — then commit that group before staging the next.
+## Step 2 — Show the plan to the user, then wait
 
-## Step 2 — Message rules per commit
+Before staging or committing **anything**, present the full plan as a numbered list so the user
+sees exactly what will happen. One entry per planned commit, in commit order:
 
-## Rules
+```
+Planned atomic commits (N total):
+
+  Commit 1: <type>(<scope>): <subject>
+    what: <one line — what this commit changes>
+    files: path/a.ts, path/b.ts        (or specific hunks when a file is split)
+
+  Commit 2: <type>(<scope>): <subject>
+    what: <one line>
+    files: path/c.ts
+
+  …
+```
+
+Then **stop and wait for the user's go-ahead** before touching the index. The user may reorder,
+merge, split, drop, or reword commits — apply their edits to the plan and re-show it if the change
+is non-trivial. Only proceed to Step 3 once they confirm (e.g. "go", "yes", "commit").
+
+Skip the wait only if the user explicitly asked for it upfront (e.g. "commit without asking",
+"auto"). The backup stash from Step 0 still runs regardless.
+
+## Step 3 — Commit each group
+
+Once confirmed, work through the plan in order. Stage each group precisely — `git add <path>` for
+whole files, `git add -p` (patch mode) to peel apart unrelated hunks in the same file — then commit
+that group before staging the next. After each commit, echo `Commit K/N done: <subject>` so the
+user can follow progress.
+
+## Message rules per commit
 
 **Subject line:**
 - `<type>(<scope>): <imperative summary>` — `<scope>` optional
@@ -104,6 +133,8 @@ Always include body for: breaking changes, security fixes, data migrations, anyt
 ## Boundaries
 
 - **Backup before touching anything** — Step 0 is mandatory and runs first, every time.
+- **Show the numbered commit plan and wait for confirmation** (Step 2) before staging or
+  committing — unless the user opted out upfront.
 - Stages and commits in atomic groups (`git add` / `git add -p`, then `git commit`).
 - Does **not** amend existing history, does not force-push, does not `git push`, does not `git
   reset --hard` or otherwise discard the user's work — the backup stash is a safety net, not a
