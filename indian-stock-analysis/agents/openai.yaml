@@ -1,0 +1,4 @@
+interface:
+  display_name: "Indian Stock Analysis"
+  short_description: "Analyze NSE and BSE stocks in Indian context"
+  default_prompt: "Use $indian-stock-analysis to analyze RELIANCE and compare it with TCS."
