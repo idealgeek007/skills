@@ -1,0 +1,4 @@
+interface:
+  display_name: "Message-Encoded Logo Design"
+  short_description: "Design logos that communicate real mechanisms"
+  default_prompt: "Use $message-encoded-logo-design to turn my product's operating truth into a logo concept whose geometry proves the message."
