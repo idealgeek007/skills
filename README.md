@@ -9,7 +9,6 @@ every agent surface (`.claude`, `.cursor`, `.factory`, `.agents`).
 |---|---|
 | [`atomic-commit`](./atomic-commit/) | Splits the working tree into atomic commits (one concern each) with terse Conventional Commits messages. Takes a safety backup stash first. |
 | [`indian-stock-analysis`](./indian-stock-analysis/) | Analyzes NSE/BSE equities and tracks INR portfolios with India-specific market, sector, momentum, and liquidity context. |
-| [`message-encoded-logo-design`](./message-encoded-logo-design/) | Designs logos whose geometry communicates a real product mechanism, instruction, relationship, or service promise. |
 
 ## Install on any device
 
