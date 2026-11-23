@@ -9,6 +9,7 @@ every agent surface (`.claude`, `.cursor`, `.factory`, `.agents`).
 |---|---|
 | [`atomic-commit`](./atomic-commit/) | Splits the working tree into atomic commits (one concern each) with terse Conventional Commits messages. Takes a safety backup stash first. |
 | [`indian-stock-analysis`](./indian-stock-analysis/) | Analyzes NSE/BSE equities and tracks INR portfolios with India-specific market, sector, momentum, and liquidity context. |
+| [`project-record`](./project-record/) | Keeps a project's living record: `docs/PROJECT.md` for agents and a short ADHD-friendly `docs/REVIEW.md` for the owner, with permanent D-/F-/Q- IDs for decisions, features and open questions. |
 
 ## Install on any device
 
