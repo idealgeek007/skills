@@ -28,7 +28,7 @@ One spec per tab. Typical set (drop the ones the project doesn't have):
 - at most 30 always-on arrows
 - at least 40px between cards
 - nothing on a zone title or subtitle
-- **fit zoom of at least 0.35** in a 1280×800 window
+- **fit zoom of at least 0.5** in a 1280×800 window. Map cards use 18px titles (17px for table names), so titles show at 9px or more when the tab opens. Decision tabs get only the overlap checks.
 
 If a tab fails, split it or summarise. Don't shrink the gaps.
 
@@ -51,7 +51,7 @@ Stamp `branch@sha (date)` in a legend note. If the newest code is on a feature b
 ## 3. Keep cards short; detail on hover
 
 - **Card text:** a title plus at most ~2 short lines (≤ 90 characters). Everything else goes in `detail`, which the viewer shows as a hover tooltip and `/` find searches.
-- **Table cards:** PK and FK columns first, up to about 7 rows, then one `+N more columns` row whose `note` lists the rest. Put the table's description in `detail`.
+- **Table cards:** PK and FK columns first, up to about 7 rows, then one `+N more columns` row whose `note` lists the rest. Put the table's description in `detail`. A join to a table on another tab can't be drawn, so name it in that column's `note` (`joins other.id (no FK)`) rather than dropping it.
 - **Arrows:** `"quiet": true` hides an arrow until its card is hovered or clicked. Use it for every arrow that isn't the main story of the tab.
 
 ## 4. Lay it out
@@ -63,7 +63,7 @@ Place cards with explicit `x`/`y`. Rows are for decision tabs, not for maps.
   - The title sits 34px above the frame, the subtitle inside the top ~56px. Start cards 76px below the zone top.
   - Leave 110px between zones and 48px between cards.
 - **Sizes:** compute each card's height with the board's own formula (`estimate_height` in `scripts/boardlib.py`) before stacking.
-- **Shape:** aim for a landscape block near 16:10. A tab that is one long strip opens at a tiny zoom. Wrap small zones into a grid.
+- **Shape:** aim for a landscape block near 16:10. A tab that is one long strip opens at a tiny zoom. Pack zones into rows: try each zone's column count and a few row widths, and keep the layout with the largest fit zoom. Put legend notes in free space beside the zones, not far below them.
 - **Colours:** one per area. Table and area cards take their area's colour, and arrows take one colour per kind.
 
 ## 5. Sync spec
@@ -89,7 +89,8 @@ Place cards with explicit `x`/`y`. Rows are for decision tabs, not for maps.
   - `entity`: a table card with columns.
   - `component`: a titled card with tags and a colour bar.
   - Any normal kind also works.
-- **Node fields:** `detail` is hover text. Edge fields: `quiet` means the edge is shown on focus only.
+- **Node fields:** `detail` is hover text. On a table card it sits on the name bar, and each column row keeps its own tooltip. Edge fields: `quiet` means the edge is shown on focus only.
+- **A sync replaces each keyed card's tags, colour, fields and detail.** Leave a field out of the spec and it is cleared.
 - **`key`** is the identity. Keep keys stable across runs (`table:<name>`, `page:<route>`, `feat:<id>`), so ids, comments and the human's drag positions survive a re-sync. Keys are per tab.
 - **Tags** with these words get colours: `done`, `live`, `planned`, `later`, `in progress`, `branch`, `not merged`, `superseded`, `unused`.
 
@@ -102,7 +103,7 @@ $B snap --tab overview  # and every other tab: read the image before handing ove
 ```
 
 - **`--prune`:** removes cards and edges that are no longer in the spec. A card with a comment on it is kept and tagged `gone from source`.
-- **`check`:** works from the stored geometry. Also look at each snap for arrows that cut through cards and for text that overflows its card.
+- **`check`:** works from the stored geometry. Also look at each snap for arrows that cut through cards and for text that overflows its card. In a browser you can measure the same things per tab: overlapping boxes, content below a card's bottom, and title font size × zoom.
 - **Opening view:** the viewer opens a tab fitted. After a re-sync moves the cards, it drops the saved view.
 
 ## 6. Keep it current

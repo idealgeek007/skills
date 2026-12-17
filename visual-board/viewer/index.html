@@ -130,6 +130,9 @@
   .node.k-component { border-left: 4px solid var(--cc, #c8c3b6); }
   .node.k-component .body, .node.k-entity .body { padding: 9px 11px; }
   .node.k-component .title { font-size: 13px; }
+  /* map tabs: bigger titles, so a fitted tab is readable (boardlib.estimate_height / layout_check assume these) */
+  #world.map .node.k-component .title, #world.map .node.k-note[data-key] .title { font-size: 18px; line-height: 24px; }
+  #world.map .node.k-entity .ehead b { font-size: 17px; }
   .node.k-component .text { color: #45443f; font-size: 12px; line-height: 17px; }
   /* focus highlight */
   #world.focus .node:not(.nb):not(.k-zone) { opacity: .18; }
@@ -236,6 +239,7 @@ function render() {
   renderTabs();
   $("#title").textContent = board.title;
   const tabNodes = board.nodes.filter(inTab);
+  world.classList.toggle("map", mapTab());
   $("#rev").textContent = `rev ${board.rev} · ${tabNodes.filter(n => n.kind !== "zone" && n.kind !== "comment").length} cards`;
   const open = openCommentsCount();
   $("#inbox").innerHTML = open ? `<b>${open}</b> comment${open > 1 ? "s" : ""} waiting for the agent` : "No open comments";
@@ -255,7 +259,7 @@ function render() {
   for (const n of tabNodes.slice().sort((a, b) => (b.kind === "zone") - (a.kind === "zone"))) {
     if (n.kind === "comment" && n.resolved && !showResolved) continue;
     const el = document.createElement("div");
-    el.dataset.id = n.id;
+    el.dataset.id = n.id; if (n.key) el.dataset.key = n.key;
     el.style.left = n.x + "px"; el.style.top = n.y + "px"; el.style.width = n.width + "px";
     if (n.kind === "zone") {
       el.className = "node k-zone"; el.style.height = n.height + "px";
@@ -268,7 +272,7 @@ function render() {
         <div class="ehead"><b>${esc(n.title)}</b>${(n.tags || []).map(t => `<span class="chip">${esc(t)}</span>`).join("")}</div>
         ${(n.fields || []).map(f => `<div class="f ${f.pk ? "pk" : ""}" data-f="${esc(f.name)}" title="${esc([f.name + (f.type ? " · " + f.type : ""), f.fk ? "→ " + f.fk : "", f.note].filter(Boolean).join("\n"))}"><span>${f.pk ? "🔑" : f.fk ? "↗" : ""}</span><span class="n">${esc(f.name)}${f.fk ? ` <span class="fk">→ ${esc(f.fk)}</span>` : ""}</span><span class="t">${esc(f.type)}</span></div>`).join("")}
         ${n.text ? `<div class="etext">${esc(n.text)}</div>` : ""}`;
-      if (n.detail) el.title = n.detail;
+      if (n.detail) el.querySelector(".ehead").title = n.detail; // column rows keep their own tooltip
     } else if (n.kind === "component") {
       el.className = `node k-component ${selected === n.id ? "sel" : ""}`; el.style.height = n.height + "px";
       if (safeColor(n.color)) el.style.setProperty("--cc", n.color);

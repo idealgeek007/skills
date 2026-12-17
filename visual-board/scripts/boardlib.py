@@ -335,6 +335,15 @@ def estimate_height(w, has_img, fields):
     with viewer CSS (13px text, ~7px per char, 18px line height, 12px padding)."""
     per_line = max(10, int((w - 24) / 7))
     lines = 0
+    if fields.get("key") and fields.get("kind") in ("component", "note"):
+        # map cards use an 18px title (viewer: #world.map), so it stays readable at the fit zoom
+        tl = sum(max(1, -(-len(p) // max(8, int((w - 24) / 10.5)))) for p in str(fields.get("title") or "x").split("\n"))
+        lines = 0
+        for k in ("text",):
+            v = fields.get(k) or ""
+            for para in str(v).split("\n"):
+                lines += max(1, -(-len(para) // per_line)) if v else 0
+        return max(24 + tl * 24 + lines * 18 + 10 + (24 if fields.get("tags") else 0), 64)
     for k in ("title", "text", "risk", "attribution", "license"):
         v = fields.get(k) or ""
         for para in str(v).split("\n"):
@@ -658,7 +667,7 @@ def _apply_rich(node, spec):
     if spec.get("key"):
         node["key"] = str(spec["key"])[:120]
     if "detail" in spec:  # long text shown on hover, so the card itself stays short
-        node["detail"] = str(spec.get("detail") or "")[:1500]
+        node["detail"] = str(spec.get("detail") or "")[:4000]
     if node.get("kind") == "zone":
         node["status"] = None
 
@@ -701,7 +710,8 @@ def op_sync(board_dir, board, op, author):
             n["paths"] = [str(p) for p in spec["paths"]][:12]
         if spec.get("source_url"):
             n["source_url"] = safe_url(spec["source_url"])
-        _apply_rich(n, dict(spec, key=key))
+        # a field dropped from the spec must disappear from the card, not linger from the last sync
+        _apply_rich(n, {"tags": [], "detail": "", "color": None, "fields": [], **spec, "key": key})
         if not n.get("pinned"):
             n["x"], n["y"] = int(spec.get("x", 0)), int(spec.get("y", 0))
             n["width"] = w
@@ -809,7 +819,7 @@ def thread(board, comment):
 # (top bar 80px, toolbar 80px, 40px sides); zone titles sit 34px above the zone frame,
 # zone subtitles take the first ~50px inside it.
 FIT_W, FIT_H = 1280 - 80, 800 - 160
-LIMITS = {"cards": 40, "edges": 30, "fit_zoom": 0.35, "gap": 40}
+LIMITS = {"cards": 40, "edges": 30, "fit_zoom": 0.5, "gap": 40}  # 0.5 x 18px map titles = 9px on screen
 
 
 def _rect(n):
@@ -834,9 +844,10 @@ def layout_check(board, tid, limits=None):
     ids = {n["id"] for n in ns}
     loud = [e for e in board["edges"] if e.get("tab") == tid and not e.get("quiet") and e["fromNode"] in ids]
     out = []
-    if len(cards) > L["cards"]:
+    is_map = any(n.get("key") for n in cards)  # budgets and zoom apply to synced map tabs, not decision rows
+    if is_map and len(cards) > L["cards"]:
         out.append(f"{len(cards)} cards (limit {L['cards']}): split this tab")
-    if len(loud) > L["edges"]:
+    if is_map and len(loud) > L["edges"]:
         out.append(f"{len(loud)} always-on edges (limit {L['edges']}): mark detail edges quiet")
     g = L["gap"]
     for i, a in enumerate(cards):
@@ -871,6 +882,6 @@ def layout_check(board, tid, limits=None):
         x0 = min(n["x"] for n in ns); x1 = max(n["x"] + n["width"] for n in ns)
         y0 = min(n["y"] - 50 for n in ns); y1 = max(n["y"] + n.get("height", 0) for n in ns)
         zoom = min(1.5, FIT_W / max(1, x1 - x0), FIT_H / max(1, y1 - y0))
-        if zoom < L["fit_zoom"]:
+        if is_map and zoom < L["fit_zoom"]:
             out.append(f"fit zoom {zoom:.2f} (min {L['fit_zoom']}): text unreadable when the tab opens; split it or tighten it")
     return {"cards": len(cards), "edges": len(loud), "fit_zoom": round(zoom, 2), "problems": out}
