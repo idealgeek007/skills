@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --dot: #d9d5cb; --ink: #1d1d1f; --muted: #6b6a66; --card: #ffffff;
+    --line: #e3e0d8; --edge: #4a5a9a; --agent: #6b5bd6; --pick: #1f9d55; --reject: #d93a3a;
+    --comment: #ffe3ea; --comment-ink: #8a1538; --comment-line: #c9375f;
+    --reply: #eef0ff; --done: #e9f7ee; --risk: #a3402b;
+    --hand: "Caveat", "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--ink);
+    font: 13px/18px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #viewport { position: absolute; inset: 0; cursor: default;
+    background-image: radial-gradient(var(--dot) 1px, transparent 1px); background-size: 24px 24px; }
+  #viewport.hand, #viewport.panning { cursor: grab; }
+  #viewport.panning { cursor: grabbing; }
+  #viewport.commenting { cursor: crosshair; }
+  #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  svg#edges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+  svg#edges path { fill: none; stroke: var(--edge); stroke-width: 1.6; }
+  svg#edges path.thread { stroke: var(--comment-line); stroke-dasharray: 4 4; stroke-width: 1.2; }
+  svg#edges path.target { stroke: var(--comment-line); stroke-dasharray: 2 4; stroke-width: 1.2; opacity: .7; }
+  svg#edges text { font-size: 12px; fill: var(--edge); }
+
+  .row-label { position: absolute; white-space: nowrap; pointer-events: none; }
+  .row-label b { font-size: 18px; letter-spacing: -.01em; }
+  .row-label span { color: var(--muted); margin-left: 10px; font-size: 13px; }
+
+  .node { position: absolute; background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 4px 14px rgba(0,0,0,.04); overflow: hidden; user-select: none; z-index: 1; }
+  .node.noimg.badged .body { padding-top: 34px; }
+  .node:hover { border-color: #c8c3b6; }
+  .node.sel { outline: 2px solid var(--agent); outline-offset: 2px; }
+  .node .img { width: 100%; background: #f1efe9 center/contain no-repeat; border-bottom: 1px solid var(--line); position: relative; }
+  .node .body { padding: 12px 12px 10px; overflow: auto; }
+  .node .title { font-weight: 600; }
+  .node .text { white-space: pre-wrap; }
+  .node .risk { color: var(--risk); margin-top: 4px; white-space: pre-wrap; }
+  .node .risk::before { content: "Risk: "; font-weight: 600; }
+  .node .src { color: var(--muted); margin-top: 4px; font-size: 12px; }
+  .node .src a { color: var(--muted); }
+  .node .paths { font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; color: #2d6a43; margin-top: 4px; white-space: pre-wrap; word-break: break-all; }
+  .node .spark { position: absolute; top: 6px; right: 8px; color: var(--agent); font-size: 13px; z-index: 2; }
+  .node .badge { position: absolute; top: 6px; left: 8px; z-index: 2; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: rgba(255,255,255,.9); border: 1px solid var(--line); color: var(--muted); }
+  .node .id { color: #aaa69b; font: 10px ui-monospace, monospace; }
+  .node.picked { border: 2px solid var(--pick); }
+  .node.picked .badge { color: var(--pick); border-color: var(--pick); }
+  .node.rejected .badge { color: var(--reject); border-color: var(--reject); }
+  .node.rejected::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .85;
+    background:
+      linear-gradient(to top right, transparent calc(50% - 1.5px), var(--reject) calc(50% - 1.5px), var(--reject) calc(50% + 1.5px), transparent calc(50% + 1.5px)),
+      linear-gradient(to bottom right, transparent calc(50% - 1.5px), var(--reject) calc(50% - 1.5px), var(--reject) calc(50% + 1.5px), transparent calc(50% + 1.5px)); }
+  .node.rejected .img, .node.rejected .body { opacity: .55; }
+  .node.k-reply { background: var(--reply); border-color: #d6daf7; }
+  .node.k-done { background: var(--done); border-color: #bfe5cc; }
+  .node.k-note { background: #fbfaf6; }
+  .node.k-reference .body { font-size: 12px; }
+
+  .node.comment { background: var(--comment); border: 1.5px solid var(--comment-line); color: var(--comment-ink);
+    font-family: var(--hand); font-size: 19px; line-height: 21px; border-radius: 8px; transform: rotate(-1.2deg);
+    overflow: visible; min-height: 60px; height: auto !important; z-index: 5; }
+  .node.comment .body { padding: 10px 12px; white-space: pre-wrap; overflow: visible; }
+  .node.comment.agent { background: #f2efff; border-color: var(--agent); color: #3b2f8f; }
+  .node.comment.resolved { opacity: .45; }
+  .node.comment .meta { font-family: ui-sans-serif, system-ui, sans-serif; font-size: 10px; line-height: 14px; color: var(--comment-line); margin-top: 6px; display: flex; gap: 8px; }
+
+  .tools { position: absolute; top: 6px; right: 26px; display: none; gap: 2px; z-index: 3; }
+  .node:hover .tools { display: flex; }
+  .tools button { border: 1px solid var(--line); background: #fff; border-radius: 6px; width: 24px; height: 24px; padding: 0; cursor: pointer; font-size: 13px; line-height: 22px; }
+  .tools button:hover { background: #f3f1ec; }
+  .tools button.pick:hover { color: var(--pick); border-color: var(--pick); }
+  .tools button.rej:hover { color: var(--reject); border-color: var(--reject); }
+
+  #hud { position: fixed; left: 16px; top: 12px; display: flex; gap: 10px; align-items: baseline; pointer-events: none; }
+  #hud h1 { margin: 0; font-size: 15px; }
+  #hud .sub { color: var(--muted); font-size: 12px; }
+  #inbox { position: fixed; right: 16px; top: 12px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; font-size: 12px; color: var(--muted); }
+  #inbox b { color: var(--comment-line); }
+
+  #toolbar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 2px; align-items: center;
+    background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 5px; box-shadow: 0 6px 24px rgba(0,0,0,.08); }
+  #toolbar button { border: 0; background: transparent; border-radius: 8px; height: 32px; min-width: 32px; padding: 0 8px; cursor: pointer; font-size: 14px; color: var(--ink); }
+  #toolbar button:hover { background: #f3f1ec; }
+  #toolbar button.on { background: #ece9ff; color: var(--agent); }
+  #toolbar .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+  #toolbar #zoom { font-size: 12px; color: var(--muted); min-width: 46px; text-align: center; }
+  #sync { width: 8px; height: 8px; border-radius: 50%; background: var(--pick); margin: 0 8px; }
+  #sync.err { background: var(--reject); }
+
+  #editor { position: fixed; display: none; z-index: 10; background: var(--comment); border: 1.5px solid var(--comment-line); border-radius: 10px; padding: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.15); }
+  #editor textarea { width: 280px; height: 110px; border: 0; background: transparent; resize: both; outline: none; font-family: var(--hand); font-size: 20px; line-height: 22px; color: var(--comment-ink); }
+  #editor .row { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--comment-line); }
+  #editor button { border: 1px solid var(--comment-line); background: #fff; color: var(--comment-ink); border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+
+  #lightbox { position: fixed; inset: 0; background: rgba(20,20,20,.85); display: none; align-items: center; justify-content: center; z-index: 20; cursor: zoom-out; }
+  #lightbox img { max-width: 94vw; max-height: 94vh; image-rendering: auto; background: #fff; }
+  #lightbox.pixel img { image-rendering: pixelated; }
+  #empty { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; color: var(--muted); pointer-events: none; text-align: center; }
+</style>
+</head>
+<body>
+<div id="viewport"><div id="world"><svg id="edges"></svg></div></div>
+<div id="hud"><h1 id="title">Board</h1><span class="sub" id="rev"></span></div>
+<div id="inbox"></div>
+<div id="empty"><div><b>Empty board</b><br>Ask the agent to add the first row of takes.</div></div>
+<div id="toolbar">
+  <button id="t-select" title="Select / move (V)">↖</button>
+  <button id="t-hand" title="Pan (H, or hold Space)">✋</button>
+  <button id="t-comment" title="Comment (C) — click a card or empty canvas">💬</button>
+  <span class="sep"></span>
+  <button id="t-out" title="Zoom out (-)">−</button>
+  <span id="zoom">100%</span>
+  <button id="t-in" title="Zoom in (+)">+</button>
+  <button id="t-fit" title="Fit board (F)">⤢</button>
+  <span class="sep"></span>
+  <button id="t-resolved" title="Show resolved comments (R)">✓ resolved</button>
+  <span id="sync" title="synced"></span>
+</div>
+<div id="editor"><textarea placeholder="Your comment…"></textarea>
+  <div class="row"><span>Ctrl+Enter to save · Esc to cancel</span><button id="e-save">Save</button></div></div>
+<div id="lightbox"><img alt=""></div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const vp = $("#viewport"), world = $("#world"), svg = $("#edges");
+let board = null, rev = -1;
+let view = JSON.parse(localStorage.getItem("vb-view:" + location.port) || "null") || { x: 80, y: 80, z: 1 };
+let tool = "select", showResolved = false, dragging = null, editing = null, spaceDown = false, selected = null;
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const byId = id => board.nodes.find(n => n.id === id);
+
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+  return r.json();
+}
+async function sendOp(op) {
+  try { const r = await api("/api/op", op); $("#sync").className = ""; await refresh(true); return r; }
+  catch (e) { $("#sync").className = "err"; $("#sync").title = "write failed: " + e.message; alert("Could not save: " + e.message); }
+}
+
+function applyView() {
+  world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.z})`;
+  vp.style.backgroundPosition = `${view.x}px ${view.y}px`;
+  vp.style.backgroundSize = `${24 * view.z}px ${24 * view.z}px`;
+  $("#zoom").textContent = Math.round(view.z * 100) + "%";
+  localStorage.setItem("vb-view:" + location.port, JSON.stringify(view));
+}
+
+function openCommentsCount() {
+  const replies = {};
+  for (const n of board.nodes) if (n.reply_to && n.author === "agent") (replies[n.reply_to] ||= []).push(n);
+  return board.nodes.filter(n => n.kind === "comment" && n.author === "human" && !n.resolved &&
+    !(replies[n.id] || []).some(r => r.created_rev > (n.text_rev ?? n.created_rev))).length;
+}
+
+function render() {
+  document.title = board.title + " · board";
+  $("#title").textContent = board.title;
+  $("#rev").textContent = `rev ${board.rev} · ${board.nodes.length} cards`;
+  const open = openCommentsCount();
+  $("#inbox").innerHTML = open ? `<b>${open}</b> comment${open > 1 ? "s" : ""} waiting for the agent` : "No open comments";
+  $("#empty").style.display = board.nodes.length || board.rows.length ? "none" : "flex";
+  for (const el of [...world.querySelectorAll(".node, .row-label")]) el.remove();
+
+  for (const r of board.rows) {
+    const members = board.nodes.filter(n => n.row === r.id && n.kind !== "comment");
+    const minX = members.length ? Math.min(...members.map(n => n.x)) : 0;
+    const el = document.createElement("div");
+    el.className = "row-label";
+    el.style.left = minX + "px"; el.style.top = (r.y - 40) + "px";
+    el.innerHTML = `<b>${esc(r.title)}</b>${r.axis ? `<span>takes differ on: ${esc(r.axis)}</span>` : ""}`;
+    world.appendChild(el);
+  }
+
+  for (const n of board.nodes) {
+    if (n.kind === "comment" && n.resolved && !showResolved) continue;
+    const el = document.createElement("div");
+    el.dataset.id = n.id;
+    el.style.left = n.x + "px"; el.style.top = n.y + "px"; el.style.width = n.width + "px";
+    if (n.kind === "comment") {
+      el.className = `node comment ${n.author === "agent" ? "agent" : ""} ${n.resolved ? "resolved" : ""}`;
+      el.innerHTML = `<div class="tools">${n.resolved ? `<button data-a="reopen" title="Reopen">↺</button>` : `<button data-a="resolve" class="pick" title="Resolve">✓</button>`}</div>
+        <div class="body">${esc(n.text)}<div class="meta"><span>${n.id}</span>${n.target ? `<span>on ${n.target}</span>` : ""}${n.resolved ? "<span>resolved</span>" : ""}</div></div>`;
+    } else {
+      el.className = `node k-${n.kind} ${n.status || ""} ${selected === n.id ? "sel" : ""}`;
+      el.style.height = n.height + "px";
+      const imgH = Math.round(n.width * 0.75);
+      const badge = n.kind === "done" ? "" : n.status && n.status !== "proposed" ? n.status : (n.kind !== "note" && n.kind !== "reply" ? n.kind : "");
+      if (!n.src) el.classList.add("noimg");
+      if (badge) el.classList.add("badged");
+      const src = n.source_url || n.license || n.attribution
+        ? `<div class="src">${n.attribution ? esc(n.attribution) + " · " : ""}${esc(n.license || "license unverified")}${n.source_url ? ` · <a href="${esc(n.source_url)}" target="_blank" rel="noopener">source</a>` : ""}</div>` : "";
+      el.innerHTML = `
+        ${n.author === "agent" ? `<span class="spark" title="placed by agent">✦</span>` : ""}
+        ${badge ? `<span class="badge">${esc(badge)}</span>` : ""}
+        <div class="tools">
+          ${["concept", "attempt", "mockup", "final", "reference"].includes(n.kind) ? `<button data-a="picked" class="pick" title="Pick">✓</button><button data-a="rejected" class="rej" title="Reject">✗</button><button data-a="proposed" title="Reset">↺</button>` : ""}
+          <button data-a="comment" title="Comment on this">💬</button>
+          ${n.src ? `<button data-a="zoom" title="Open image">⤢</button>` : ""}
+        </div>
+        ${n.src ? `<div class="img" style="height:${imgH}px;background-image:url('${encodeURI(n.src)}')"></div>` : ""}
+        <div class="body" style="max-height:${n.height - (n.src ? imgH : 0)}px">
+          ${n.title ? `<div class="title">${n.kind === "done" ? "■ " : ""}${esc(n.title)}</div>` : ""}
+          ${n.text ? `<div class="text">${esc(n.text)}</div>` : ""}
+          ${n.risk ? `<div class="risk">${esc(n.risk)}</div>` : ""}
+          ${src}
+          ${Array.isArray(n.paths) ? `<div class="paths">${n.paths.map(esc).join("\n")}</div>` : ""}
+          <div class="id">${n.id}</div>
+        </div>`;
+    }
+    world.appendChild(el);
+  }
+  drawEdges();
+}
+
+function center(n, el) {
+  const h = el ? el.offsetHeight : n.height;
+  return { x: n.x + n.width / 2, y: n.y + h / 2, h };
+}
+function drawEdges() {
+  const els = {};
+  for (const el of world.querySelectorAll(".node")) els[el.dataset.id] = el;
+  let out = "";
+  const curve = (a, b, ea, eb, cls) => {
+    const A = center(a, ea), B = center(b, eb);
+    let x1, y1, x2, y2, d;
+    if (b.y > a.y + A.h - 10) { // child below: bottom → top
+      x1 = A.x; y1 = a.y + A.h; x2 = B.x; y2 = b.y;
+      const m = (y2 - y1) / 2; d = `M${x1},${y1} C${x1},${y1 + m} ${x2},${y2 - m} ${x2},${y2}`;
+    } else { // side by side: right → left
+      const leftToRight = b.x >= a.x;
+      x1 = leftToRight ? a.x + a.width : a.x; y1 = A.y; x2 = leftToRight ? b.x : b.x + b.width; y2 = B.y;
+      const m = (x2 - x1) / 2; d = `M${x1},${y1} C${x1 + m},${y1} ${x2 - m},${y2} ${x2},${y2}`;
+    }
+    out += `<path class="${cls || ""}" d="${d}"/>`;
+    return { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
+  };
+  for (const e of board.edges) {
+    const a = byId(e.fromNode), b = byId(e.toNode);
+    if (!a || !b || !els[a.id] || !els[b.id]) continue;
+    const mid = curve(a, b, els[a.id], els[b.id], e.style || "");
+    if (e.label) out += `<text x="${mid.x + 4}" y="${mid.y - 4}">${esc(e.label)}</text>`;
+  }
+  for (const n of board.nodes) {
+    if (n.kind !== "comment" || !n.target || !els[n.id]) continue;
+    const t = byId(n.target);
+    if (t && els[t.id]) curve(n, t, els[n.id], els[t.id], "target");
+  }
+  svg.innerHTML = out;
+}
+
+async function refresh(force) {
+  try {
+    const { rev: r } = await api("/api/rev");
+    $("#sync").className = ""; $("#sync").title = "synced";
+    if (!force && r === rev) return;
+    if (!force && (dragging || editing)) return; // merge after the gesture ends
+    board = await api("/api/board"); rev = board.rev; render();
+  } catch (e) { $("#sync").className = "err"; $("#sync").title = "server unreachable"; }
+}
+
+// ---------- coordinates ----------
+const toWorld = (cx, cy) => ({ x: (cx - view.x) / view.z, y: (cy - view.y) / view.z });
+function zoomAt(cx, cy, f) {
+  const p = toWorld(cx, cy);
+  view.z = Math.min(3, Math.max(0.1, view.z * f));
+  view.x = cx - p.x * view.z; view.y = cy - p.y * view.z; applyView();
+}
+function fit() {
+  if (!board || !board.nodes.length) return;
+  const xs = board.nodes.flatMap(n => [n.x, n.x + n.width]), ys = board.nodes.flatMap(n => [n.y - 50, n.y + n.height]);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const W = innerWidth - 80, H = innerHeight - 140;
+  view.z = Math.min(1.5, Math.max(0.1, Math.min(W / (x1 - x0), H / (y1 - y0))));
+  view.x = 40 + (W - (x1 - x0) * view.z) / 2 - x0 * view.z; view.y = 50 + (H - (y1 - y0) * view.z) / 2 - y0 * view.z;
+  applyView();
+}
+
+// ---------- tools ----------
+function setTool(t) {
+  tool = t;
+  for (const k of ["select", "hand", "comment"]) $("#t-" + k).classList.toggle("on", k === t);
+  vp.className = t === "hand" ? "hand" : t === "comment" ? "commenting" : "";
+}
+
+function openEditor(cx, cy, init, onSave) {
+  const ed = $("#editor"), ta = ed.querySelector("textarea");
+  ed.style.left = Math.min(cx, innerWidth - 320) + "px"; ed.style.top = Math.min(cy, innerHeight - 180) + "px";
+  ed.style.display = "block"; ta.value = init || ""; ta.focus();
+  editing = { onSave };
+}
+function closeEditor(save) {
+  const ed = $("#editor"), ta = ed.querySelector("textarea");
+  const cb = editing && editing.onSave, text = ta.value.trim();
+  ed.style.display = "none"; editing = null;
+  if (save && text && cb) cb(text); else refresh();
+}
+$("#e-save").onclick = () => closeEditor(true);
+$("#editor textarea").addEventListener("keydown", e => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); closeEditor(true); }
+  if (e.key === "Escape") { e.preventDefault(); closeEditor(false); }
+  e.stopPropagation();
+});
+
+function commentOn(nodeId, cx, cy) {
+  openEditor(cx, cy, "", text => sendOp({ op: "add_comment", target: nodeId, text }));
+}
+function commentAt(cx, cy) {
+  const p = toWorld(cx, cy);
+  openEditor(cx, cy, "", text => sendOp({ op: "add_comment", text, x: Math.round(p.x), y: Math.round(p.y) }));
+}
+
+// ---------- pointer ----------
+vp.addEventListener("pointerdown", e => {
+  if (e.button !== 0 && e.button !== 1) return;
+  const btn = e.target.closest(".tools button");
+  if (btn) return;
+  const nodeEl = e.target.closest(".node");
+  if (tool === "comment") {
+    if (nodeEl && byId(nodeEl.dataset.id).kind !== "comment") commentOn(nodeEl.dataset.id, e.clientX, e.clientY);
+    else if (!nodeEl) commentAt(e.clientX, e.clientY);
+    setTool("select"); return;
+  }
+  if (e.target.closest("a")) return;
+  if (nodeEl && tool === "select" && !spaceDown && e.button === 0) {
+    const n = byId(nodeEl.dataset.id);
+    selected = n.id;
+    for (const el of world.querySelectorAll(".node.sel")) el.classList.remove("sel");
+    if (n.kind !== "comment") nodeEl.classList.add("sel");
+    dragging = { kind: "node", n, el: nodeEl, sx: e.clientX, sy: e.clientY, ox: n.x, oy: n.y, moved: false };
+  } else {
+    dragging = { kind: "pan", sx: e.clientX, sy: e.clientY, ox: view.x, oy: view.y };
+    vp.classList.add("panning");
+  }
+  vp.setPointerCapture(e.pointerId);
+});
+vp.addEventListener("pointermove", e => {
+  if (!dragging) return;
+  const dx = e.clientX - dragging.sx, dy = e.clientY - dragging.sy;
+  if (dragging.kind === "pan") { view.x = dragging.ox + dx; view.y = dragging.oy + dy; applyView(); return; }
+  if (Math.abs(dx) + Math.abs(dy) > 3) dragging.moved = true;
+  if (!dragging.moved) return;
+  dragging.n.x = Math.round(dragging.ox + dx / view.z); dragging.n.y = Math.round(dragging.oy + dy / view.z);
+  dragging.el.style.left = dragging.n.x + "px"; dragging.el.style.top = dragging.n.y + "px";
+  drawEdges();
+});
+vp.addEventListener("pointerup", async () => {
+  const d = dragging; dragging = null; vp.classList.remove("panning");
+  if (d && d.kind === "node" && d.moved) await sendOp({ op: "move", id: d.n.id, x: d.n.x, y: d.n.y });
+  else refresh();
+});
+vp.addEventListener("dblclick", e => {
+  const nodeEl = e.target.closest(".node");
+  if (!nodeEl) return commentAt(e.clientX, e.clientY);
+  const n = byId(nodeEl.dataset.id);
+  if (n.kind === "comment") {
+    if (n.author === "human") openEditor(e.clientX, e.clientY, n.text, text => sendOp({ op: "update_comment", id: n.id, text }));
+  } else commentOn(n.id, e.clientX, e.clientY);
+});
+world.addEventListener("click", e => {
+  const btn = e.target.closest(".tools button");
+  if (!btn) return;
+  e.stopPropagation();
+  const n = byId(btn.closest(".node").dataset.id), a = btn.dataset.a;
+  if (a === "comment") return commentOn(n.id, e.clientX, e.clientY);
+  if (a === "zoom") { const lb = $("#lightbox"); lb.querySelector("img").src = n.src; lb.classList.toggle("pixel", /sprite|pixel/i.test(n.title + n.text)); lb.style.display = "flex"; return; }
+  if (a === "resolve") return sendOp({ op: "resolve", id: n.id, resolved: true });
+  if (a === "reopen") return sendOp({ op: "resolve", id: n.id, resolved: false });
+  sendOp({ op: "set_status", id: n.id, status: n.status === a ? "proposed" : a });
+});
+$("#lightbox").onclick = () => $("#lightbox").style.display = "none";
+vp.addEventListener("wheel", e => {
+  e.preventDefault();
+  if (e.ctrlKey || e.metaKey) zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.01));
+  else if (e.deltaMode === 1 || (Math.abs(e.deltaY) >= 50 && e.deltaX === 0 && !e.shiftKey)) zoomAt(e.clientX, e.clientY, e.deltaY > 0 ? 0.9 : 1.1); // mouse wheel
+  else { view.x -= e.shiftKey ? e.deltaY : e.deltaX; view.y -= e.shiftKey ? 0 : e.deltaY; applyView(); } // trackpad
+}, { passive: false });
+
+addEventListener("keydown", e => {
+  if (editing) return;
+  if (e.key === " ") { spaceDown = true; vp.classList.add("hand"); }
+  if (e.key === "v") setTool("select");
+  if (e.key === "h") setTool("hand");
+  if (e.key === "c") setTool("comment");
+  if (e.key === "f") fit();
+  if (e.key === "r") toggleResolved();
+  if (e.key === "=" || e.key === "+") zoomAt(innerWidth / 2, innerHeight / 2, 1.2);
+  if (e.key === "-") zoomAt(innerWidth / 2, innerHeight / 2, 1 / 1.2);
+  if (e.key === "Escape") { $("#lightbox").style.display = "none"; setTool("select"); }
+});
+addEventListener("keyup", e => { if (e.key === " ") { spaceDown = false; if (tool !== "hand") vp.classList.remove("hand"); } });
+function toggleResolved() { showResolved = !showResolved; $("#t-resolved").classList.toggle("on", showResolved); render(); }
+
+$("#t-select").onclick = () => setTool("select");
+$("#t-hand").onclick = () => setTool("hand");
+$("#t-comment").onclick = () => setTool("comment");
+$("#t-in").onclick = () => zoomAt(innerWidth / 2, innerHeight / 2, 1.2);
+$("#t-out").onclick = () => zoomAt(innerWidth / 2, innerHeight / 2, 1 / 1.2);
+$("#t-fit").onclick = fit;
+$("#t-resolved").onclick = toggleResolved;
+
+const firstVisit = !localStorage.getItem("vb-view:" + location.port);
+setTool("select"); applyView();
+refresh(true).then(() => { if (firstVisit) fit(); });
+setInterval(refresh, 1500);
+</script>
+</body>
+</html>

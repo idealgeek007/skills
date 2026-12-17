@@ -1,0 +1,559 @@
+"""Core of the visual board: one locked, atomic write path shared by board.py (agent CLI)
+and serve.py (human browser). Every change is an operation; nothing writes the whole file
+from outside. Stdlib only."""
+import contextlib
+import datetime as _dt
+import fcntl
+import json
+import os
+import shutil
+import urllib.parse
+import urllib.request
+
+SCHEMA_VERSION = 1
+BOARD_FILE = "board.json"
+LOCK_FILE = ".board.lock"
+ASSETS = "assets"
+
+CARD_W, CARD_H = 300, 380
+NOTE_W, NOTE_H = 300, 180
+COMMENT_W, COMMENT_H = 240, 120
+GAP_X, GAP_Y, ROW_GAP = 40, 40, 160
+
+KINDS = {"concept", "reference", "attempt", "mockup", "final", "note", "reply", "done", "comment"}
+STATUSES = {"proposed", "picked", "rejected", "done", None}
+HUMAN_OPS = {"add_comment", "update_comment", "move", "set_status", "resolve"}
+
+
+def now():
+    return _dt.datetime.now().isoformat(timespec="seconds")
+
+
+def find_board(start=None):
+    """Walk up from start looking for a .board directory."""
+    d = os.path.abspath(start or os.getcwd())
+    while True:
+        cand = os.path.join(d, ".board")
+        if os.path.isfile(os.path.join(cand, BOARD_FILE)):
+            return cand
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
+
+
+def empty_board(title):
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "title": title,
+        "rev": 0,
+        "agent_seen_rev": 0,
+        "next_id": 1,
+        "rows": [],
+        "nodes": [],
+        "edges": [],
+        "created_at": now(),
+    }
+
+
+def init_board(board_dir, title):
+    os.makedirs(os.path.join(board_dir, ASSETS), exist_ok=True)
+    path = os.path.join(board_dir, BOARD_FILE)
+    if os.path.exists(path):
+        return False
+    _write(board_dir, empty_board(title))
+    gi = os.path.join(board_dir, ".gitignore")
+    if not os.path.exists(gi):
+        with open(gi, "w") as f:
+            f.write(".board.lock\nserver.json\nserver.log\n")
+    return True
+
+
+def load(board_dir):
+    with open(os.path.join(board_dir, BOARD_FILE)) as f:
+        return json.load(f)
+
+
+def _write(board_dir, board):
+    path = os.path.join(board_dir, BOARD_FILE)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(board, f, indent=1, ensure_ascii=False)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+@contextlib.contextmanager
+def locked(board_dir):
+    with open(os.path.join(board_dir, LOCK_FILE), "a+") as lf:
+        fcntl.flock(lf, fcntl.LOCK_EX)
+        try:
+            board = load(board_dir)
+            yield board
+            _write(board_dir, board)
+        finally:
+            fcntl.flock(lf, fcntl.LOCK_UN)
+
+
+# ---------- helpers ----------
+
+def node_by_id(board, nid):
+    for n in board["nodes"]:
+        if n["id"] == nid:
+            return n
+    return None
+
+
+def row_by_id(board, rid):
+    for r in board["rows"]:
+        if r["id"] == rid:
+            return r
+    return None
+
+
+def _new_id(board, prefix):
+    i = board["next_id"]
+    board["next_id"] = i + 1
+    return f"{prefix}{i}"
+
+
+def _bump(board):
+    board["rev"] += 1
+    return board["rev"]
+
+
+def _touch(board, node):
+    node["updated_rev"] = board["rev"]
+    node["updated_at"] = now()
+
+
+def _bottom(board):
+    ys = [n["y"] + n.get("height", CARD_H) for n in board["nodes"]]
+    ys += [r["y"] + CARD_H for r in board["rows"]]
+    return max(ys) if ys else 0
+
+
+def _collides(board, x, y, w, h, skip=None, row=None):
+    """First node overlapping the rectangle. With row set, only that row's nodes count:
+    other rows get pushed out of the way by reflow_rows instead."""
+    for n in board["nodes"]:
+        if n is skip or (row and n.get("row") != row):
+            continue
+        nh = n.get("height", CARD_H)
+        if n["x"] < x + w and x < n["x"] + n.get("width", CARD_W) and n["y"] < y + h and y < n["y"] + nh:
+            return n
+    return None
+
+
+def _place_in_row(board, row, w, h):
+    members = [n for n in board["nodes"] if n.get("row") == row["id"] and n["kind"] != "comment"]
+    x = max((n["x"] + n.get("width", CARD_W) for n in members), default=-GAP_X) + GAP_X
+    return x, row["y"]
+
+
+def _place_under(board, anchor, w, h):
+    """Below anchor; step down past anything the full new rectangle would overlap."""
+    x = anchor["x"]
+    y = anchor["y"] + anchor.get("height", CARD_H) + GAP_Y
+    row = anchor.get("row")
+    hit = _collides(board, x, y, w, h, anchor, row)
+    while hit:
+        y = hit["y"] + hit.get("height", CARD_H) + GAP_Y
+        hit = _collides(board, x, y, w, h, anchor, row)
+    return x, y
+
+
+def _place_right_of(board, anchor, w, h):
+    x = anchor["x"] + anchor.get("width", CARD_W) + GAP_X
+    y = anchor["y"]
+    row = anchor.get("row")
+    hit = _collides(board, x, y, w, h, anchor, row)
+    while hit:
+        x = hit["x"] + hit.get("width", CARD_W) + GAP_X
+        hit = _collides(board, x, y, w, h, anchor, row)
+    return x, y
+
+
+def reflow_rows(board):
+    """Keep rows stacked: if a row's cards grow down into the next row, push that row
+    (and every node in it) down. Rows only ever move down, never up."""
+    rows = sorted(board["rows"], key=lambda r: r["y"])
+    for prev, cur in zip(rows, rows[1:]):
+        members = [n for n in board["nodes"] if n.get("row") == prev["id"]]
+        bottom = max((n["y"] + n.get("height", CARD_H) for n in members), default=prev["y"] + CARD_H)
+        need = bottom + ROW_GAP
+        if cur["y"] < need:
+            delta = need - cur["y"]
+            cur["y"] += delta
+            for n in board["nodes"]:
+                if n.get("row") == cur["id"]:
+                    n["y"] += delta
+
+
+def fetch_url(src):
+    """Download an image URL to a temp file (outside the board lock). Returns the temp path."""
+    import tempfile
+    parsed = urllib.parse.urlparse(src)
+    ext = os.path.splitext(parsed.path)[1].lower()
+    req = urllib.request.Request(src, headers={"User-Agent": "visual-board/1.0"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        ctype = r.headers.get("Content-Type", "")
+        if not ctype.startswith("image/"):
+            raise ValueError(f"not an image ({ctype or 'no content-type'}): {src}")
+        if not ext or len(ext) > 6:
+            ext = "." + ctype.split("/")[1].split(";")[0].replace("jpeg", "jpg").replace("svg+xml", "svg")
+        fd, tmp = tempfile.mkstemp(suffix=ext)
+        with os.fdopen(fd, "wb") as f:
+            shutil.copyfileobj(r, f)
+    return tmp
+
+
+def import_asset(board_dir, nid, src):
+    """Copy a local image file into assets/. Returns the board-relative path. URLs must be
+    fetched first with fetch_url (apply_op does this before taking the lock)."""
+    if not src:
+        return None
+    if src.startswith(ASSETS + "/") and os.path.isfile(os.path.join(board_dir, src)):
+        return src
+    if urllib.parse.urlparse(src).scheme in ("http", "https"):
+        raise ValueError("internal: URL not prefetched")
+    src = os.path.expanduser(src)
+    if not os.path.isfile(src):
+        raise ValueError(f"image not found: {src}")
+    ext = os.path.splitext(src)[1].lower() or ".png"
+    dest = os.path.join(ASSETS, f"{nid}{ext}")
+    shutil.copyfile(src, os.path.join(board_dir, dest))
+    return dest
+
+
+def estimate_height(w, has_img, fields):
+    """Card height the viewer will need: image box (4:3) + wrapped text lines. Keep in sync
+    with viewer CSS (13px text, ~7px per char, 18px line height, 12px padding)."""
+    per_line = max(10, int((w - 24) / 7))
+    lines = 0
+    for k in ("title", "text", "risk", "attribution", "license"):
+        v = fields.get(k) or ""
+        for para in str(v).split("\n"):
+            lines += max(1, -(-len(para) // per_line)) if v else 0
+    for p in fields.get("paths") or []:
+        lines += max(1, -(-len(p) // per_line))
+    h = 24 + lines * 18 + 10
+    if has_img:
+        h += int(w * 0.75) + 8
+    else:
+        h += 24  # room for the kind/status badge
+    return max(h, 80)
+
+
+# ---------- operations ----------
+
+def apply_op(board_dir, op, author):
+    """Apply one operation under the lock. author is 'agent' or 'human'. Returns a result dict."""
+    name = op.get("op")
+    if author == "human" and name not in HUMAN_OPS:
+        raise ValueError(f"op not allowed from browser: {name}")
+    fn = OPS.get(name)
+    if not fn:
+        raise ValueError(f"unknown op: {name}")
+    tmp = None
+    srcs = [op] + ([op["fields"]] if isinstance(op.get("fields"), dict) else [])
+    for holder in srcs:
+        v = holder.get("src")
+        if isinstance(v, str) and urllib.parse.urlparse(v).scheme in ("http", "https"):
+            tmp = holder["src"] = fetch_url(v)
+    try:
+        with locked(board_dir) as board:
+            _bump(board)
+            result = fn(board_dir, board, op, author)
+            reflow_rows(board)
+            result["rev"] = board["rev"]
+            return result
+    finally:
+        if tmp and os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def op_add_row(board_dir, board, op, author):
+    rid = _new_id(board, "r")
+    y = _bottom(board) + (ROW_GAP if board["nodes"] or board["rows"] else 0)
+    board["rows"].append({"id": rid, "title": op["title"], "axis": op.get("axis", ""), "y": y,
+                          "created_rev": board["rev"]})
+    return {"id": rid}
+
+
+def op_update_row(board_dir, board, op, author):
+    r = row_by_id(board, op["id"])
+    if not r:
+        raise ValueError(f"no row {op['id']}")
+    for k in ("title", "axis"):
+        if op.get(k) is not None:
+            r[k] = str(op[k])
+    return {"id": r["id"]}
+
+
+def op_add_node(board_dir, board, op, author):
+    kind = op.get("kind", "concept")
+    if kind not in KINDS - {"comment"}:
+        raise ValueError(f"kind must be one of {sorted(KINDS - {'comment'})}")
+    for k in ("x", "y", "width", "height"):
+        if op.get(k) is not None:
+            op[k] = int(op[k])
+    row = row_by_id(board, op["row"]) if op.get("row") else None
+    if op.get("row") and not row:
+        raise ValueError(f"no row {op['row']}")
+    anchor = None
+    for key in ("under", "right_of"):
+        if op.get(key):
+            anchor = node_by_id(board, op[key])
+            if not anchor:
+                raise ValueError(f"no node {op[key]}")
+    for parent in op.get("from") or []:
+        if not node_by_id(board, parent):
+            raise ValueError(f"no node {parent}")
+    nid = _new_id(board, "n")
+    src = import_asset(board_dir, nid, op.get("src"))
+    has_img = bool(src)
+    w = op.get("width") or (CARD_W if has_img else NOTE_W)
+    h = op.get("height") or estimate_height(w, has_img, op)
+    if op.get("x") is not None and op.get("y") is not None:
+        x, y = op["x"], op["y"]
+    elif op.get("under"):
+        x, y = _place_under(board, anchor, w, h)
+    elif op.get("right_of"):
+        x, y = _place_right_of(board, anchor, w, h)
+    elif row:
+        x, y = _place_in_row(board, row, w, h)
+    else:
+        x, y = 0, _bottom(board) + ROW_GAP
+    if not row and anchor:
+        row = row_by_id(board, anchor.get("row"))
+    paths = op.get("paths")
+    if isinstance(paths, str):
+        paths = [p.strip() for p in paths.split(",") if p.strip()]
+    node = {
+        "id": nid, "type": "image" if has_img else "text", "kind": kind,
+        "x": x, "y": y, "width": w, "height": h,
+        "row": row["id"] if row else None,
+        "title": op.get("title", ""), "text": op.get("text", ""), "risk": op.get("risk", ""),
+        "src": src, "author": author,
+        "status": op.get("status", "proposed" if kind in ("concept", "attempt", "mockup") else None),
+        "pinned": False, "created_rev": board["rev"], "created_at": now(),
+    }
+    if node["status"] not in STATUSES:
+        raise ValueError(f"bad status {node['status']}")
+    if paths:
+        node["paths"] = paths
+    for k in ("source_url", "license", "attribution", "prompt", "tool", "reply_to", "target"):
+        if op.get(k):
+            node[k] = str(op[k])
+    _touch(board, node)
+    board["nodes"].append(node)
+    for parent in op.get("from") or []:
+        board["edges"].append({"id": _new_id(board, "e"), "fromNode": parent, "toNode": nid,
+                               "label": "", "created_rev": board["rev"]})
+    if kind == "reply" and op.get("reply_to"):
+        c = node_by_id(board, op["reply_to"])
+        if c:
+            board["edges"].append({"id": _new_id(board, "e"), "fromNode": c["id"], "toNode": nid,
+                                   "label": "", "style": "thread", "created_rev": board["rev"]})
+    return {"id": nid, "x": x, "y": y}
+
+
+def op_add_comment(board_dir, board, op, author):
+    text = str(op.get("text", "")).strip()
+    if not text:
+        raise ValueError("empty comment")
+    target = node_by_id(board, op["target"]) if op.get("target") else None
+    if op.get("target") and not target:
+        raise ValueError(f"no node {op['target']}")
+    nid = _new_id(board, "c")
+    if target and op.get("x") is None:
+        x = target["x"] + target.get("width", CARD_W) - 40
+        y = target["y"] - 30
+    else:
+        x, y = int(op.get("x", 0)), int(op.get("y", 0))
+    node = {"id": nid, "type": "comment", "kind": "comment", "x": x, "y": y,
+            "width": COMMENT_W, "height": COMMENT_H, "text": text, "author": author,
+            "target": target["id"] if target else None, "row": target.get("row") if target else None,
+            "resolved": False, "pinned": True, "created_rev": board["rev"], "text_rev": board["rev"],
+            "created_at": now()}
+    _touch(board, node)
+    board["nodes"].append(node)
+    return {"id": nid}
+
+
+def op_update_comment(board_dir, board, op, author):
+    n = node_by_id(board, op["id"])
+    if not n or n["kind"] != "comment":
+        raise ValueError("not a comment")
+    if author == "human" and n.get("author") != "human":
+        raise ValueError("can only edit your own comments")
+    n["text"] = str(op["text"])
+    n["resolved"] = False
+    n["text_rev"] = board["rev"]
+    _touch(board, n)
+    return {"id": n["id"]}
+
+
+UPDATABLE = {"title": str, "text": str, "risk": str, "source_url": str, "license": str,
+             "attribution": str, "prompt": str, "tool": str, "src": str, "row": str,
+             "x": int, "y": int, "width": int, "height": int, "status": str, "kind": str, "paths": list}
+
+
+def op_update(board_dir, board, op, author):
+    n = node_by_id(board, op["id"])
+    if not n:
+        raise ValueError(f"no node {op['id']}")
+    fields = op.get("fields", {})
+    for k, v in fields.items():
+        typ = UPDATABLE.get(k)
+        if not typ:
+            raise ValueError(f"cannot update {k!r}; allowed: {', '.join(sorted(UPDATABLE))}")
+        if typ is int:
+            v = int(v)
+        elif typ is list:
+            v = v if isinstance(v, list) else [p.strip() for p in str(v).split(",") if p.strip()]
+        else:
+            v = str(v)
+        if k == "status":
+            v = None if v in ("", "none") else v
+            if v not in STATUSES:
+                raise ValueError(f"bad status {v}")
+        if k == "kind" and (v not in KINDS or v == "comment" or n["kind"] == "comment"):
+            raise ValueError(f"bad kind {v}")
+        if k == "row" and not row_by_id(board, v):
+            raise ValueError(f"no row {v}")
+        if k == "src":
+            v = import_asset(board_dir, f"{n['id']}r{board['rev']}", v)
+            n["type"] = "image"
+        n[k] = v
+    if "height" not in fields and n["kind"] != "comment":
+        n["height"] = estimate_height(n["width"], bool(n.get("src")), n)
+    _touch(board, n)
+    return {"id": n["id"]}
+
+
+def _mark_human(board, n, author, change):
+    if author == "human":
+        n["human_change_rev"] = board["rev"]
+        n["human_change"] = change
+
+
+def op_move(board_dir, board, op, author):
+    n = node_by_id(board, op["id"])
+    if not n:
+        raise ValueError(f"no node {op['id']}")
+    n["x"], n["y"] = int(op["x"]), int(op["y"])
+    if op.get("width"):
+        n["width"], n["height"] = int(op["width"]), int(op["height"])
+    n["pinned"] = True
+    _touch(board, n)
+    if n["kind"] != "comment":
+        _mark_human(board, n, author, "moved")
+    return {"id": n["id"]}
+
+
+def op_set_status(board_dir, board, op, author):
+    n = node_by_id(board, op["id"])
+    if not n or n["kind"] == "comment":
+        raise ValueError(f"no card {op.get('id')}")
+    st = op.get("status")
+    if st not in STATUSES:
+        raise ValueError(f"status must be one of {sorted(s for s in STATUSES if s)}")
+    n["status"] = st
+    _touch(board, n)
+    _mark_human(board, n, author, st or "cleared")
+    return {"id": n["id"], "status": st}
+
+
+def op_resolve(board_dir, board, op, author):
+    n = node_by_id(board, op["id"])
+    if not n or n["kind"] != "comment":
+        raise ValueError("not a comment")
+    n["resolved"] = bool(op.get("resolved", True))
+    _touch(board, n)
+    return {"id": n["id"]}
+
+
+def op_add_edge(board_dir, board, op, author):
+    for k in ("from", "to"):
+        if not node_by_id(board, op[k]):
+            raise ValueError(f"no node {op[k]}")
+    eid = _new_id(board, "e")
+    board["edges"].append({"id": eid, "fromNode": op["from"], "toNode": op["to"],
+                           "label": op.get("label", ""), "created_rev": board["rev"]})
+    return {"id": eid}
+
+
+def op_delete(board_dir, board, op, author):
+    xid = op["id"]
+    row = row_by_id(board, xid)
+    if row:
+        if any(n.get("row") == xid for n in board["nodes"]):
+            raise ValueError(f"row {xid} still has cards; delete or move them first")
+        board["rows"] = [r for r in board["rows"] if r["id"] != xid]
+        return {"id": xid}
+    before = len(board["nodes"]) + len(board["edges"])
+    board["nodes"] = [n for n in board["nodes"] if n["id"] != xid]
+    board["edges"] = [e for e in board["edges"]
+                      if e["id"] != xid and e["fromNode"] != xid and e["toNode"] != xid]
+    if len(board["nodes"]) + len(board["edges"]) == before:
+        raise ValueError(f"no node, edge or row {xid}")
+    return {"id": xid}
+
+
+def op_ack(board_dir, board, op, author):
+    """Ack up to the rev the agent actually read (from inbox), never past it."""
+    upto = int(op.get("rev") or board["rev"])
+    board["agent_seen_rev"] = max(board.get("agent_seen_rev", 0), min(upto, board["rev"]))
+    return {"agent_seen_rev": board["agent_seen_rev"]}
+
+
+OPS = {
+    "add_row": op_add_row, "update_row": op_update_row, "add_node": op_add_node,
+    "add_comment": op_add_comment, "update_comment": op_update_comment, "update": op_update,
+    "move": op_move, "set_status": op_set_status, "resolve": op_resolve, "add_edge": op_add_edge,
+    "delete": op_delete, "ack": op_ack,
+}
+
+
+# ---------- derived state ----------
+
+def open_comments(board):
+    """A human comment is open when unresolved and no agent reply is newer than its text."""
+    replies = {}
+    for n in board["nodes"]:
+        if n.get("reply_to") and n.get("author") == "agent":
+            replies.setdefault(n["reply_to"], []).append(n)
+    out = []
+    for n in board["nodes"]:
+        if n["kind"] != "comment" or n.get("author") != "human" or n.get("resolved"):
+            continue
+        text_rev = n.get("text_rev", n.get("created_rev", 0))
+        if not any(r["created_rev"] > text_rev for r in replies.get(n["id"], [])):
+            out.append(n)
+    return out
+
+
+def human_changes(board):
+    """Cards the human picked, rejected or moved since the agent last acked."""
+    seen = board.get("agent_seen_rev", 0)
+    return [n for n in board["nodes"] if n.get("human_change_rev", 0) > seen]
+
+
+def thread(board, comment):
+    """The conversation a comment sits in: if it targets an agent reply, walk back to the
+    original comment and its target card. Returns (root_comment, target_card, replies)."""
+    chain = []
+    c = comment
+    seen = set()
+    while c and c["id"] not in seen:
+        seen.add(c["id"])
+        t = node_by_id(board, c.get("target")) if c.get("target") else None
+        if t and t["kind"] == "reply" and t.get("reply_to"):
+            chain.append(t)
+            c = node_by_id(board, t["reply_to"])
+            continue
+        return c, t, list(reversed(chain))
+    return comment, None, list(reversed(chain))

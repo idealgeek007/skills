@@ -12,6 +12,7 @@ every agent surface (`.claude`, `.cursor`, `.factory`, `.agents`).
 | [`intraday-picks`](./intraday-picks/) | Plans next-session NSE intraday trades: market mood, up to 5 long/short picks with entry trigger, stop, targets and position size, plus a 6-layer news impact sweep. |
 | [`intraday-live`](./intraday-live/) | Live NSE intraday analysis any time of day: VWAP/opening-range setups, mid-session stock deep dives, and HOLD/TIGHTEN/EXIT verdicts on open positions. |
 | [`project-record`](./project-record/) | Keeps a project's living record: `docs/PROJECT.md` for agents and a short ADHD-friendly `docs/REVIEW.md` for the owner, with permanent D-/F-/Q- IDs for decisions, features and open questions. |
+| [`visual-board`](./visual-board/) | Shared visual iteration board (browser infinite canvas) for any project: the agent places divergent takes with Risk lines and licensed references, you pick, reject and comment, and it answers, branches and records what shipped. Stdlib Python, no installs. |
 
 ## Install on any device
 
