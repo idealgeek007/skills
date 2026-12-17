@@ -22,6 +22,35 @@ GAP_X, GAP_Y, ROW_GAP = 40, 40, 160
 
 KINDS = {"concept", "reference", "attempt", "mockup", "final", "note", "reply", "done", "comment"}
 STATUSES = {"proposed", "picked", "rejected", "done", None}
+# Raster images only. SVG/HTML can carry script that would run on the board's origin.
+IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+               ".gif": "image/gif", ".webp": "image/webp"}
+
+
+def sniff_image(path):
+    """Return the true extension from magic bytes, or raise. Never trust names or headers."""
+    with open(path, "rb") as f:
+        h = f.read(16)
+    if h.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if h.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if h[:6] in (b"GIF87a", b"GIF89a"):
+        return ".gif"
+    if h[:4] == b"RIFF" and h[8:12] == b"WEBP":
+        return ".webp"
+    raise ValueError(f"not a PNG/JPEG/GIF/WebP image: {path} (render SVG/HTML to PNG first)")
+
+
+def safe_url(u):
+    """Only http(s) links are stored; anything else (javascript:, data:) is refused."""
+    if not u:
+        return u
+    if urllib.parse.urlparse(str(u)).scheme not in ("http", "https"):
+        raise ValueError(f"source_url must be http(s): {u}")
+    return str(u)
+
+
 HUMAN_OPS = {"add_comment", "update_comment", "move", "set_status", "resolve"}
 
 
@@ -194,18 +223,19 @@ def reflow_rows(board):
 def fetch_url(src):
     """Download an image URL to a temp file (outside the board lock). Returns the temp path."""
     import tempfile
-    parsed = urllib.parse.urlparse(src)
-    ext = os.path.splitext(parsed.path)[1].lower()
     req = urllib.request.Request(src, headers={"User-Agent": "visual-board/1.0"})
     with urllib.request.urlopen(req, timeout=60) as r:
         ctype = r.headers.get("Content-Type", "")
         if not ctype.startswith("image/"):
             raise ValueError(f"not an image ({ctype or 'no content-type'}): {src}")
-        if not ext or len(ext) > 6:
-            ext = "." + ctype.split("/")[1].split(";")[0].replace("jpeg", "jpg").replace("svg+xml", "svg")
-        fd, tmp = tempfile.mkstemp(suffix=ext)
+        fd, tmp = tempfile.mkstemp(suffix=".download")
         with os.fdopen(fd, "wb") as f:
             shutil.copyfileobj(r, f)
+    try:
+        sniff_image(tmp)
+    except ValueError:
+        os.remove(tmp)
+        raise
     return tmp
 
 
@@ -215,13 +245,14 @@ def import_asset(board_dir, nid, src):
     if not src:
         return None
     if src.startswith(ASSETS + "/") and os.path.isfile(os.path.join(board_dir, src)):
+        sniff_image(os.path.join(board_dir, src))
         return src
     if urllib.parse.urlparse(src).scheme in ("http", "https"):
         raise ValueError("internal: URL not prefetched")
     src = os.path.expanduser(src)
     if not os.path.isfile(src):
         raise ValueError(f"image not found: {src}")
-    ext = os.path.splitext(src)[1].lower() or ".png"
+    ext = sniff_image(src)  # extension comes from the bytes, not the filename
     dest = os.path.join(ASSETS, f"{nid}{ext}")
     shutil.copyfile(src, os.path.join(board_dir, dest))
     return dest
@@ -346,7 +377,7 @@ def op_add_node(board_dir, board, op, author):
         node["paths"] = paths
     for k in ("source_url", "license", "attribution", "prompt", "tool", "reply_to", "target"):
         if op.get(k):
-            node[k] = str(op[k])
+            node[k] = safe_url(op[k]) if k == "source_url" else str(op[k])
     _touch(board, node)
     board["nodes"].append(node)
     for parent in op.get("from") or []:
@@ -422,6 +453,8 @@ def op_update(board_dir, board, op, author):
                 raise ValueError(f"bad status {v}")
         if k == "kind" and (v not in KINDS or v == "comment" or n["kind"] == "comment"):
             raise ValueError(f"bad kind {v}")
+        if k == "source_url":
+            v = safe_url(v)
         if k == "row" and not row_by_id(board, v):
             raise ValueError(f"no row {v}")
         if k == "src":

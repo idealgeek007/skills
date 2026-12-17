@@ -19,7 +19,7 @@ Pick the first source that fits the card. Record where each image came from on t
 
 Use these when no image tool is available, or for layouts and diagrams.
 
-1. Write an SVG or HTML file in a scratch folder outside `.board/`.
+1. Write an SVG or HTML file in a scratch folder outside `.board/`. The board accepts only PNG, JPEG, GIF and WebP, so always render sketches to PNG.
 2. Render it:
    ```bash
    google-chrome-stable --headless=new --disable-gpu --hide-scrollbars --window-size=800,600 --screenshot=/tmp/take1.png file:///path/take1.html

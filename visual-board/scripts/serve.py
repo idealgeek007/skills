@@ -9,7 +9,6 @@ Writes BOARD_DIR/server.json with {pid, port}; removes it on exit."""
 import argparse
 import atexit
 import json
-import mimetypes
 import os
 import signal
 import socket
@@ -54,6 +53,10 @@ def make_handler(board_dir, port):
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy",
+                             "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                             "img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
             self.end_headers()
             self.wfile.write(body)
 
@@ -81,13 +84,17 @@ def make_handler(board_dir, port):
                 full = os.path.realpath(os.path.join(board_dir, unquote(path.lstrip("/"))))
                 if not full.startswith(assets_root + os.sep) or not os.path.isfile(full):
                     return self._send(404, {"error": "not found"})
-                ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
+                ctype = bl.IMAGE_TYPES.get(os.path.splitext(full)[1].lower())
+                if not ctype:  # only raster images are ever served from assets/
+                    return self._send(404, {"error": "not found"})
                 with open(full, "rb") as f:
                     data = f.read()
                 self.send_response(200)
                 self.send_header("Content-Type", ctype)
                 self.send_header("Content-Length", str(len(data)))
                 self.send_header("Cache-Control", "max-age=3600")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
                 self.end_headers()
                 self.wfile.write(data)
                 return

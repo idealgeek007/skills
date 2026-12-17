@@ -135,6 +135,7 @@ let tool = "select", showResolved = false, dragging = null, editing = null, spac
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const byId = id => board.nodes.find(n => n.id === id);
+const httpUrl = u => { try { const p = new URL(u).protocol; return p === "http:" || p === "https:"; } catch { return false; } };
 
 async function api(path, body) {
   const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
@@ -197,7 +198,7 @@ function render() {
       if (!n.src) el.classList.add("noimg");
       if (badge) el.classList.add("badged");
       const src = n.source_url || n.license || n.attribution
-        ? `<div class="src">${n.attribution ? esc(n.attribution) + " · " : ""}${esc(n.license || "license unverified")}${n.source_url ? ` · <a href="${esc(n.source_url)}" target="_blank" rel="noopener">source</a>` : ""}</div>` : "";
+        ? `<div class="src">${n.attribution ? esc(n.attribution) + " · " : ""}${esc(n.license || "license unverified")}${httpUrl(n.source_url) ? ` · <a href="${esc(n.source_url)}" target="_blank" rel="noopener">source</a>` : ""}</div>` : "";
       el.innerHTML = `
         ${n.author === "agent" ? `<span class="spark" title="placed by agent">✦</span>` : ""}
         ${badge ? `<span class="badge">${esc(badge)}</span>` : ""}
