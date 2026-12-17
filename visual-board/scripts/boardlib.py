@@ -707,7 +707,14 @@ def op_sync(board_dir, board, op, author):
         n["type"] = {"zone": "zone", "entity": "table"}.get(kind, "text")
         _touch(board, n)
     by_key = {n["key"]: n for n in board["nodes"] if n.get("tab") == tid and n.get("key")}
-    old_edges = {e["key"]: e for e in board["edges"] if e.get("key") and e.get("tab") == tid}
+    old_edges, dupes = {}, set()
+    for e in board["edges"]:
+        if e.get("key") and e.get("tab") == tid:
+            if e["key"] in old_edges:
+                dupes.add(e["id"])  # heal boards written before keys were deduplicated
+            else:
+                old_edges[e["key"]] = e
+    board["edges"] = [e for e in board["edges"] if e["id"] not in dupes]
     eseen = set()
     for spec in op.get("edges", []):
         key = str(spec.get("key") or f"{spec.get('from')}->{spec.get('to')}:{spec.get('label', '')}")
@@ -722,6 +729,7 @@ def op_sync(board_dir, board, op, author):
         if not e:
             e = {"id": _new_id(board, "e"), "key": key, "tab": tid, "created_rev": board["rev"]}
             board["edges"].append(e)
+            old_edges[key] = e  # a repeated key in the same spec updates this edge instead of adding another
         e.update({"fromNode": a["id"], "toNode": b["id"], "label": str(spec.get("label", ""))[:40],
                   "style": style, "color": _color(spec.get("color")),
                   "fromField": str(spec.get("from_field", ""))[:60], "toField": str(spec.get("to_field", ""))[:60]})

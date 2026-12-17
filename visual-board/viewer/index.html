@@ -366,13 +366,15 @@ function drawEdges() {
   svg.innerHTML = out;
 }
 
+const mapTab = () => board.nodes.some(n => inTab(n) && n.key);
 function applyFocus() {
-  const f = hoverFocus || lockFocus;
+  const f = mapTab() ? (hoverFocus || lockFocus) : null;
   const q = findQ.trim().toLowerCase();
   const nb = new Set();
   if (f) {
     nb.add(f);
     for (const e of board.edges) { if (e.fromNode === f) nb.add(e.toNode); if (e.toNode === f) nb.add(e.fromNode); }
+    for (const n of board.nodes) { if (n.target === f) nb.add(n.id); if (n.id === f && n.target) nb.add(n.target); }
   }
   let matches = [];
   if (q) for (const n of board.nodes) if (inTab(n) && n.kind !== "zone" &&
@@ -522,7 +524,7 @@ vp.addEventListener("pointerup", async () => {
 });
 vp.addEventListener("dblclick", e => {
   const nodeEl = e.target.closest(".node");
-  if (!nodeEl) return commentAt(e.clientX, e.clientY);
+  if (!nodeEl || nodeEl.classList.contains("k-zone")) return commentAt(e.clientX, e.clientY);
   const n = byId(nodeEl.dataset.id);
   if (n.kind === "comment") {
     if (n.author === "human") openEditor(e.clientX, e.clientY, n.text, text => sendOp({ op: "update_comment", id: n.id, text }));
