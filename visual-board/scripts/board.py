@@ -32,7 +32,8 @@ def _unescape(v):
 
 
 def op(args, payload):
-    payload = {k: _unescape(v) for k, v in payload.items()}
+    payload = {k: ({fk: _unescape(fv) for fk, fv in v.items()} if isinstance(v, dict) else _unescape(v))
+               for k, v in payload.items()}
     try:
         return bl.apply_op(board_dir(args), payload, "agent")
     except (ValueError, KeyError, TypeError) as e:
