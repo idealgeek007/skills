@@ -121,7 +121,7 @@ def cmd_snap(args):
         subprocess.run([exe, "--headless=new", "--disable-gpu", "--hide-scrollbars",
                         f"--user-data-dir={prof}", f"--window-size={w},{h}",
                         "--virtual-time-budget=4000", f"--screenshot={out}",
-                        f"http://127.0.0.1:{info['port']}/"],
+                        f"http://127.0.0.1:{info['port']}/" + (f"?tab={args.tab}" if args.tab else "")],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
     if not os.path.isfile(out):
         die("screenshot failed")
@@ -129,13 +129,13 @@ def cmd_snap(args):
 
 
 def cmd_row(args):
-    r = op(args, {"op": "add_row", "title": args.title, "axis": args.axis or ""})
+    r = op(args, {"op": "add_row", "title": args.title, "axis": args.axis or "", "tab": args.tab})
     print(r["id"])
 
 
 def _node_payload(args, kind=None):
     p = {"op": "add_node", "kind": kind or args.kind}
-    for k in ("row", "under", "right_of", "title", "text", "risk", "src", "source_url", "license",
+    for k in ("tab", "row", "under", "right_of", "title", "text", "risk", "src", "source_url", "license",
               "attribution", "prompt", "tool", "status", "x", "y", "width", "height"):
         v = getattr(args, k, None)
         if v is not None:
@@ -236,14 +236,16 @@ def cmd_inbox(args):
         print(f"\nOPEN COMMENTS ({len(comments)})")
         for c in comments:
             root, target, replies = bl.thread(b, c)
-            print(f"\n- {c['id']}: “{c['text']}”")
+            tab = bl.tab_by_id(b, c.get("tab")) or {}
+            print(f"\n- {c['id']} [tab {tab.get('title', '?')}]: “{c['text']}”")
             if replies:
                 print(f"  (answering your earlier reply; thread started at {root['id']})")
                 print(f"  {root['id']} human: “{root['text']}”")
                 for r in replies:
                     print(f"  {r['id']} agent: “{r['text']}”")
             if target:
-                print(f"  on {target['id']} ({target['kind']}, {target.get('status') or '-'}): {short(target, 80)}")
+                print(f"  on {target['id']} ({target['kind']}, {target.get('status') or '-'}): {short(target, 80)}"
+                      + (f"  key={target['key']}" if target.get("key") else ""))
                 if target.get("src"):
                     print(f"  image: {os.path.join(d, target['src'])}")
             elif not replies:
@@ -270,24 +272,62 @@ def cmd_rowset(args):
 def cmd_show(args):
     b = bl.load(board_dir(args))
     print(f"{b['title']}  rev {b['rev']}  {len(b['nodes'])} nodes  {len(b['edges'])} edges")
-    by_row = {}
-    for n in b["nodes"]:
-        if n["kind"] == "comment" and not args.all:
-            continue
-        by_row.setdefault(n.get("row"), []).append(n)
-    for r in b["rows"]:
-        if args.row and r["id"] != args.row:
-            continue
-        print(f"\n[{r['id']}] {r['title']}" + (f"  — axis: {r['axis']}" if r.get("axis") else ""))
-        for n in by_row.get(r["id"], []):
-            print("  " + fmt_node(n))
-    if not args.row and by_row.get(None):
-        print("\n[no row]")
-        for n in by_row[None]:
-            print("  " + fmt_node(n))
-    edges = [f"{e['fromNode']}→{e['toNode']}" for e in b["edges"] if e.get("style") != "thread"]
-    if edges and not args.row:
-        print("\nedges: " + " ".join(edges))
+    tabs = [t for t in b["tabs"] if not args.tab or t["id"] == args.tab]
+    if args.tab and not tabs:
+        die(f"no tab {args.tab}")
+    ids = {n["id"]: n for n in b["nodes"]}
+    for t in tabs:
+        nodes = [n for n in b["nodes"] if n.get("tab") == t["id"] and (args.all or n["kind"] != "comment")]
+        rows = [r for r in b["rows"] if r.get("tab") == t["id"]]
+        print(f"\n=== tab {t['id']}: {t['title']} ({len(nodes)} cards)")
+        keyed = [n for n in nodes if n.get("key")]
+        if keyed and not args.all:
+            kinds = {}
+            for n in keyed:
+                kinds[n["kind"]] = kinds.get(n["kind"], 0) + 1
+            print("  synced map: " + ", ".join(f"{v} {k}" for k, v in sorted(kinds.items())) +
+                  "  (`show --tab ID --all` lists every card)")
+            nodes = [n for n in nodes if not n.get("key")]
+        by_row = {}
+        for n in nodes:
+            by_row.setdefault(n.get("row"), []).append(n)
+        for r in rows:
+            if args.row and r["id"] != args.row:
+                continue
+            print(f"\n[{r['id']}] {r['title']}" + (f"  — axis: {r['axis']}" if r.get("axis") else ""))
+            for n in by_row.get(r["id"], []):
+                print("  " + fmt_node(n))
+        if not args.row and by_row.get(None):
+            print("\n[no row]")
+            for n in by_row[None]:
+                print("  " + fmt_node(n) + (f"  key={n['key']}" if n.get("key") else ""))
+        edges = [f"{e['fromNode']}→{e['toNode']}" for e in b["edges"] if e.get("style") != "thread"
+                 and not e.get("key") and ids.get(e["fromNode"], {}).get("tab") == t["id"]]
+        if edges and not args.row:
+            print("\nedges: " + " ".join(edges))
+
+
+def cmd_tab(args):
+    if args.rename:
+        op(args, {"op": "update_tab", "id": args.rename, "title": args.title})
+        print("ok")
+        return
+    if args.title:
+        print(op(args, {"op": "add_tab", "title": args.title, "id": args.id})["id"])
+        return
+    for t in bl.load(board_dir(args))["tabs"]:
+        print(f"{t['id']:<10} {t['title']}")
+
+
+def cmd_sync(args):
+    with open(args.spec) as f:
+        spec = json.load(f)
+    spec["op"] = "sync"
+    if args.prune:
+        spec["prune"] = True
+    r = op(args, spec)
+    print(f"tab {r['tab']}: {r['created']} created, {r['updated']} updated, {r['removed']} removed, "
+          f"{r['edges']} edges" + (f"; kept for comments: {' '.join(r['kept_for_comments'])}" if r["kept_for_comments"] else ""))
 
 
 def cmd_get(args):
@@ -318,15 +358,29 @@ def main():
     s = sub.add_parser("snap", help="screenshot the whole board to .board/snap.png (needs serve)")
     s.add_argument("--out")
     s.add_argument("--size", default="1600x1000")
+    s.add_argument("--tab", help="tab id to screenshot (default: first tab)")
     s.set_defaults(fn=cmd_snap)
+
+    s = sub.add_parser("tab", help="list tabs; --title T adds one; --rename ID --title T renames")
+    s.add_argument("--title")
+    s.add_argument("--id", help="id for a new tab (default t<N>)")
+    s.add_argument("--rename", metavar="ID")
+    s.set_defaults(fn=cmd_tab)
+
+    s = sub.add_parser("sync", help="upsert a whole tab from a JSON spec, matched by stable keys (see references/map.md)")
+    s.add_argument("spec")
+    s.add_argument("--prune", action="store_true", help="remove keyed cards/edges missing from the spec (cards with comments are kept)")
+    s.set_defaults(fn=cmd_sync)
 
     s = sub.add_parser("row", help="add a row (one stage / one axis of variation); prints row id")
     s.add_argument("title")
+    s.add_argument("--tab", help="tab id (default: first tab)")
     s.add_argument("--axis", help="the single thing the takes in this row differ on")
     s.set_defaults(fn=cmd_row)
 
     s = sub.add_parser("add", help="add a card (image and/or text); prints node id")
     s.add_argument("--kind", default="concept", choices=sorted(bl.KINDS - {"comment"}))
+    s.add_argument("--tab", help="tab id (default: the row's or anchor's tab, else the first)")
     s.add_argument("--row")
     s.add_argument("--under", help="place below this node")
     s.add_argument("--right-of", dest="right_of", help="place right of this node")
@@ -404,7 +458,8 @@ def main():
     s.add_argument("--axis")
     s.set_defaults(fn=cmd_rowset)
 
-    s = sub.add_parser("show", help="compact outline of rows and nodes")
+    s = sub.add_parser("show", help="compact outline of tabs, rows and nodes")
+    s.add_argument("--tab")
     s.add_argument("--row")
     s.add_argument("--all", action="store_true", help="include comments")
     s.set_defaults(fn=cmd_show)

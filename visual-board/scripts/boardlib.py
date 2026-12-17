@@ -20,7 +20,10 @@ NOTE_W, NOTE_H = 300, 180
 COMMENT_W, COMMENT_H = 240, 120
 GAP_X, GAP_Y, ROW_GAP = 40, 40, 160
 
-KINDS = {"concept", "reference", "attempt", "mockup", "final", "note", "reply", "done", "comment"}
+KINDS = {"concept", "reference", "attempt", "mockup", "final", "note", "reply", "done", "comment",
+         "entity", "component", "zone"}
+EDGE_STYLES = {"solid", "dashed", "thread"}
+DEFAULT_TAB = {"id": "main", "title": "Board"}
 STATUSES = {"proposed", "picked", "rejected", "done", None}
 # Raster images only. SVG/HTML can carry script that would run on the board's origin.
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
@@ -75,6 +78,7 @@ def empty_board(title):
     return {
         "schema_version": SCHEMA_VERSION,
         "title": title,
+        "tabs": [dict(DEFAULT_TAB)],
         "rev": 0,
         "agent_seen_rev": 0,
         "next_id": 1,
@@ -100,7 +104,64 @@ def init_board(board_dir, title):
 
 def load(board_dir):
     with open(os.path.join(board_dir, BOARD_FILE)) as f:
-        return json.load(f)
+        return normalize(json.load(f))
+
+
+def normalize(board):
+    """Older boards have no tabs: everything belongs to the first tab."""
+    if not board.get("tabs"):
+        board["tabs"] = [dict(DEFAULT_TAB)]
+    first = board["tabs"][0]["id"]
+    for r in board["rows"]:
+        r.setdefault("tab", first)
+    for n in board["nodes"]:
+        n.setdefault("tab", first)
+    return board
+
+
+def tab_by_id(board, tid):
+    for t in board["tabs"]:
+        if t["id"] == tid:
+            return t
+    return None
+
+
+def _tab_of(board, op, *anchors):
+    """Tab for a new thing: explicit op tab, else the first anchor's tab, else the first tab."""
+    if op.get("tab"):
+        if not tab_by_id(board, op["tab"]):
+            raise ValueError(f"no tab {op['tab']}")
+        return op["tab"]
+    for a in anchors:
+        if a and a.get("tab"):
+            return a["tab"]
+    return board["tabs"][0]["id"]
+
+
+def _color(v):
+    v = str(v or "")
+    if v and not (v.startswith("#") and len(v) in (4, 7) and all(c in "0123456789abcdefABCDEF" for c in v[1:])):
+        raise ValueError(f"color must be #rgb or #rrggbb: {v}")
+    return v
+
+
+def _tags(v):
+    if not v:
+        return []
+    if isinstance(v, str):
+        v = [t.strip() for t in v.split(",")]
+    return [str(t)[:40] for t in v if str(t).strip()][:8]
+
+
+def _fields(v):
+    """Entity fields: [{name, type, pk, fk, note}]."""
+    out = []
+    for f in v or []:
+        if isinstance(f, str):
+            f = {"name": f}
+        out.append({"name": str(f.get("name", ""))[:60], "type": str(f.get("type", ""))[:40],
+                    "pk": bool(f.get("pk")), "fk": str(f.get("fk", ""))[:60], "note": str(f.get("note", ""))[:80]})
+    return out
 
 
 def _write(board_dir, board):
@@ -157,17 +218,19 @@ def _touch(board, node):
     node["updated_at"] = now()
 
 
-def _bottom(board):
-    ys = [n["y"] + n.get("height", CARD_H) for n in board["nodes"]]
-    ys += [r["y"] + CARD_H for r in board["rows"]]
-    return max(ys) if ys else 0
+def _bottom(board, tab):
+    ys = [n["y"] + n.get("height", CARD_H) for n in board["nodes"] if n.get("tab") == tab]
+    ys += [r["y"] + CARD_H for r in board["rows"] if r.get("tab") == tab]
+    return max(ys) if ys else None
 
 
-def _collides(board, x, y, w, h, skip=None, row=None):
+def _collides(board, x, y, w, h, skip=None, row=None, tab=None):
     """First node overlapping the rectangle. With row set, only that row's nodes count:
-    other rows get pushed out of the way by reflow_rows instead."""
+    other rows get pushed out of the way by reflow_rows instead. Zones never collide."""
     for n in board["nodes"]:
-        if n is skip or (row and n.get("row") != row):
+        if n is skip or (row and n.get("row") != row) or n.get("kind") == "zone":
+            continue
+        if tab and n.get("tab") != tab:
             continue
         nh = n.get("height", CARD_H)
         if n["x"] < x + w and x < n["x"] + n.get("width", CARD_W) and n["y"] < y + h and y < n["y"] + nh:
@@ -185,29 +248,33 @@ def _place_under(board, anchor, w, h):
     """Below anchor; step down past anything the full new rectangle would overlap."""
     x = anchor["x"]
     y = anchor["y"] + anchor.get("height", CARD_H) + GAP_Y
-    row = anchor.get("row")
-    hit = _collides(board, x, y, w, h, anchor, row)
+    row, tab = anchor.get("row"), anchor.get("tab")
+    hit = _collides(board, x, y, w, h, anchor, row, tab)
     while hit:
         y = hit["y"] + hit.get("height", CARD_H) + GAP_Y
-        hit = _collides(board, x, y, w, h, anchor, row)
+        hit = _collides(board, x, y, w, h, anchor, row, tab)
     return x, y
 
 
 def _place_right_of(board, anchor, w, h):
     x = anchor["x"] + anchor.get("width", CARD_W) + GAP_X
     y = anchor["y"]
-    row = anchor.get("row")
-    hit = _collides(board, x, y, w, h, anchor, row)
+    row, tab = anchor.get("row"), anchor.get("tab")
+    hit = _collides(board, x, y, w, h, anchor, row, tab)
     while hit:
         x = hit["x"] + hit.get("width", CARD_W) + GAP_X
-        hit = _collides(board, x, y, w, h, anchor, row)
+        hit = _collides(board, x, y, w, h, anchor, row, tab)
     return x, y
 
 
 def reflow_rows(board):
     """Keep rows stacked: if a row's cards grow down into the next row, push that row
     (and every node in it) down. Rows only ever move down, never up."""
-    rows = sorted(board["rows"], key=lambda r: r["y"])
+    for tab in {r.get("tab") for r in board["rows"]}:
+        _reflow_tab(board, sorted((r for r in board["rows"] if r.get("tab") == tab), key=lambda r: r["y"]))
+
+
+def _reflow_tab(board, rows):
     for prev, cur in zip(rows, rows[1:]):
         members = [n for n in board["nodes"] if n.get("row") == prev["id"]]
         bottom = max((n["y"] + n.get("height", CARD_H) for n in members), default=prev["y"] + CARD_H)
@@ -259,6 +326,11 @@ def import_asset(board_dir, nid, src):
 
 
 def estimate_height(w, has_img, fields):
+    if fields.get("kind") == "entity":  # header 32 + 21 per field row + wrapped note (16px lines)
+        per = max(10, int((w - 20) / 6.4))
+        note = fields.get("text") or ""
+        lines = sum(max(1, -(-len(p) // per)) for p in note.split("\n")) if note else 0
+        return 34 + len(fields.get("fields") or []) * 21 + (lines * 16 + 14 if lines else 4)
     """Card height the viewer will need: image box (4:3) + wrapped text lines. Keep in sync
     with viewer CSS (13px text, ~7px per char, 18px line height, 12px padding)."""
     per_line = max(10, int((w - 24) / 7))
@@ -270,6 +342,10 @@ def estimate_height(w, has_img, fields):
     for p in fields.get("paths") or []:
         lines += max(1, -(-len(p) // per_line))
     h = 24 + lines * 18 + 10
+    if fields.get("fields"):
+        h += 14 + len(fields["fields"]) * 20
+    if fields.get("tags"):
+        h += 24
     if has_img:
         h += int(w * 0.75) + 8
     else:
@@ -306,11 +382,32 @@ def apply_op(board_dir, op, author):
 
 
 def op_add_row(board_dir, board, op, author):
+    tab = _tab_of(board, op)
     rid = _new_id(board, "r")
-    y = _bottom(board) + (ROW_GAP if board["nodes"] or board["rows"] else 0)
-    board["rows"].append({"id": rid, "title": op["title"], "axis": op.get("axis", ""), "y": y,
+    bottom = _bottom(board, tab)
+    y = 0 if bottom is None else bottom + ROW_GAP
+    board["rows"].append({"id": rid, "tab": tab, "title": op["title"], "axis": op.get("axis", ""), "y": y,
                           "created_rev": board["rev"]})
     return {"id": rid}
+
+
+def op_add_tab(board_dir, board, op, author):
+    tid = str(op.get("id") or _new_id(board, "t"))
+    if not tid.replace("-", "").replace("_", "").isalnum():
+        raise ValueError("tab id: letters, digits, - and _ only")
+    if tab_by_id(board, tid):
+        raise ValueError(f"tab {tid} exists")
+    board["tabs"].append({"id": tid, "title": str(op.get("title") or tid)})
+    return {"id": tid}
+
+
+def op_update_tab(board_dir, board, op, author):
+    t = tab_by_id(board, op["id"])
+    if not t:
+        raise ValueError(f"no tab {op['id']}")
+    if op.get("title"):
+        t["title"] = str(op["title"])
+    return {"id": t["id"]}
 
 
 def op_update_row(board_dir, board, op, author):
@@ -356,14 +453,16 @@ def op_add_node(board_dir, board, op, author):
     elif row:
         x, y = _place_in_row(board, row, w, h)
     else:
-        x, y = 0, _bottom(board) + ROW_GAP
+        b = _bottom(board, _tab_of(board, op, row, anchor))
+        x, y = 0, (0 if b is None else b + ROW_GAP)
     if not row and anchor:
         row = row_by_id(board, anchor.get("row"))
+    tab = _tab_of(board, op, row, anchor)
     paths = op.get("paths")
     if isinstance(paths, str):
         paths = [p.strip() for p in paths.split(",") if p.strip()]
     node = {
-        "id": nid, "type": "image" if has_img else "text", "kind": kind,
+        "id": nid, "tab": tab, "type": "image" if has_img else "text", "kind": kind,
         "x": x, "y": y, "width": w, "height": h,
         "row": row["id"] if row else None,
         "title": op.get("title", ""), "text": op.get("text", ""), "risk": op.get("risk", ""),
@@ -375,6 +474,7 @@ def op_add_node(board_dir, board, op, author):
         raise ValueError(f"bad status {node['status']}")
     if paths:
         node["paths"] = paths
+    _apply_rich(node, op)
     for k in ("source_url", "license", "attribution", "prompt", "tool", "reply_to", "target"):
         if op.get(k):
             node[k] = safe_url(op[k]) if k == "source_url" else str(op[k])
@@ -407,6 +507,7 @@ def op_add_comment(board_dir, board, op, author):
     node = {"id": nid, "type": "comment", "kind": "comment", "x": x, "y": y,
             "width": COMMENT_W, "height": COMMENT_H, "text": text, "author": author,
             "target": target["id"] if target else None, "row": target.get("row") if target else None,
+            "tab": _tab_of(board, {} if target else op, target),
             "resolved": False, "pinned": True, "created_rev": board["rev"], "text_rev": board["rev"],
             "created_at": now()}
     _touch(board, node)
@@ -429,7 +530,8 @@ def op_update_comment(board_dir, board, op, author):
 
 UPDATABLE = {"title": str, "text": str, "risk": str, "source_url": str, "license": str,
              "attribution": str, "prompt": str, "tool": str, "src": str, "row": str,
-             "x": int, "y": int, "width": int, "height": int, "status": str, "kind": str, "paths": list}
+             "x": int, "y": int, "width": int, "height": int, "status": str, "kind": str, "paths": list,
+             "tags": list, "color": str}
 
 
 def op_update(board_dir, board, op, author):
@@ -455,6 +557,8 @@ def op_update(board_dir, board, op, author):
             raise ValueError(f"bad kind {v}")
         if k == "source_url":
             v = safe_url(v)
+        if k == "color":
+            v = _color(v)
         if k == "row" and not row_by_id(board, v):
             raise ValueError(f"no row {v}")
         if k == "src":
@@ -543,11 +647,108 @@ def op_ack(board_dir, board, op, author):
     return {"agent_seen_rev": board["agent_seen_rev"]}
 
 
+def _apply_rich(node, spec):
+    """Map-style fields shared by add_node and sync."""
+    if "fields" in spec:
+        node["fields"] = _fields(spec.get("fields"))
+    if "tags" in spec:
+        node["tags"] = _tags(spec.get("tags"))
+    if "color" in spec:
+        node["color"] = _color(spec.get("color"))
+    if spec.get("key"):
+        node["key"] = str(spec["key"])[:120]
+    if node.get("kind") == "zone":
+        node["status"] = None
+
+
+def op_sync(board_dir, board, op, author):
+    """Upsert a whole tab from a spec, matching nodes and edges by stable key. Keeps ids, so
+    comments stay attached; keeps positions the human pinned by dragging."""
+    t = op.get("tab") or {}
+    tid = t.get("id") if isinstance(t, dict) else str(t)
+    if not tid:
+        raise ValueError("sync needs tab.id")
+    if not tab_by_id(board, tid):
+        op_add_tab(board_dir, board, {"id": tid, "title": t.get("title") if isinstance(t, dict) else tid}, author)
+    elif isinstance(t, dict) and t.get("title"):
+        tab_by_id(board, tid)["title"] = str(t["title"])
+    existing = {n["key"]: n for n in board["nodes"] if n.get("tab") == tid and n.get("key")}
+    seen, created, updated = set(), 0, 0
+    for spec in op.get("nodes", []):
+        key = str(spec.get("key") or "")
+        if not key or key in seen:
+            raise ValueError(f"every node needs a unique key (got {key!r})")
+        seen.add(key)
+        kind = spec.get("kind", "component")
+        if kind not in KINDS - {"comment", "reply"}:
+            raise ValueError(f"bad kind {kind} for {key}")
+        w = int(spec.get("width") or NOTE_W)
+        n = existing.get(key)
+        if not n:
+            n = {"id": _new_id(board, "n"), "tab": tid, "type": "text", "author": author, "pinned": False,
+                 "created_rev": board["rev"], "created_at": now(), "src": None, "status": None, "row": None}
+            board["nodes"].append(n)
+            created += 1
+        else:
+            updated += 1
+        n.update({"kind": kind, "title": str(spec.get("title", "")), "text": str(spec.get("text", "")),
+                  "risk": str(spec.get("risk", ""))})
+        if "status" in spec:
+            n["status"] = spec["status"] if spec["status"] in STATUSES else None
+        if spec.get("paths"):
+            n["paths"] = [str(p) for p in spec["paths"]][:12]
+        if spec.get("source_url"):
+            n["source_url"] = safe_url(spec["source_url"])
+        _apply_rich(n, dict(spec, key=key))
+        if not n.get("pinned"):
+            n["x"], n["y"] = int(spec.get("x", 0)), int(spec.get("y", 0))
+            n["width"] = w
+            n["height"] = int(spec.get("height") or estimate_height(w, False, n))
+        n["type"] = {"zone": "zone", "entity": "table"}.get(kind, "text")
+        _touch(board, n)
+    by_key = {n["key"]: n for n in board["nodes"] if n.get("tab") == tid and n.get("key")}
+    old_edges = {e["key"]: e for e in board["edges"] if e.get("key") and e.get("tab") == tid}
+    eseen = set()
+    for spec in op.get("edges", []):
+        key = str(spec.get("key") or f"{spec.get('from')}->{spec.get('to')}:{spec.get('label', '')}")
+        a, b = by_key.get(spec.get("from")), by_key.get(spec.get("to"))
+        if not a or not b:
+            raise ValueError(f"edge {key}: unknown node key {spec.get('from') if not a else spec.get('to')}")
+        style = spec.get("style", "solid")
+        if style not in EDGE_STYLES:
+            raise ValueError(f"edge style must be one of {sorted(EDGE_STYLES)}")
+        eseen.add(key)
+        e = old_edges.get(key)
+        if not e:
+            e = {"id": _new_id(board, "e"), "key": key, "tab": tid, "created_rev": board["rev"]}
+            board["edges"].append(e)
+        e.update({"fromNode": a["id"], "toNode": b["id"], "label": str(spec.get("label", ""))[:40],
+                  "style": style, "color": _color(spec.get("color")),
+                  "fromField": str(spec.get("from_field", ""))[:60], "toField": str(spec.get("to_field", ""))[:60]})
+    kept, removed = [], 0
+    if op.get("prune"):
+        targeted = {n.get("target") for n in board["nodes"] if n["kind"] == "comment"}
+        drop = set()
+        for key, n in existing.items():
+            if key not in seen:
+                if n["id"] in targeted:
+                    kept.append(n["id"])
+                    n["tags"] = _tags((n.get("tags") or []) + ["gone from source"])
+                else:
+                    drop.add(n["id"])
+        board["nodes"] = [n for n in board["nodes"] if n["id"] not in drop]
+        board["edges"] = [e for e in board["edges"] if e["fromNode"] not in drop and e["toNode"] not in drop
+                          and not (e.get("tab") == tid and e.get("key") and e["key"] not in eseen)]
+        removed = len(drop)
+    return {"tab": tid, "created": created, "updated": updated, "removed": removed, "kept_for_comments": kept,
+            "edges": len(eseen)}
+
+
 OPS = {
     "add_row": op_add_row, "update_row": op_update_row, "add_node": op_add_node,
     "add_comment": op_add_comment, "update_comment": op_update_comment, "update": op_update,
     "move": op_move, "set_status": op_set_status, "resolve": op_resolve, "add_edge": op_add_edge,
-    "delete": op_delete, "ack": op_ack,
+    "delete": op_delete, "ack": op_ack, "sync": op_sync, "add_tab": op_add_tab, "update_tab": op_update_tab,
 }
 
 

@@ -1,6 +1,6 @@
 ---
 name: visual-board
-description: Shared visual iteration board (infinite canvas in the browser) for any project. Agent places concept takes, references and attempts; the human comments and picks; the agent answers and ships. Use when the user wants a board, moodboard or storyboard, visual references or takes to compare, says "check the board", or the project already has a .board/ folder and you just produced something visual (screenshot, sprite, mockup) worth showing.
+description: Shared visual iteration board (infinite canvas in the browser) for any project. Agent places concept takes, references and attempts; the human comments and picks; the agent answers and ships. A map tab shows the whole project (architecture, schema, data flow, screens, features). Use when the user wants a board, moodboard or storyboard, takes to compare, a visual map of the project, says "check the board", or the project already has a .board/ folder and you just produced something visual or changed the schema, routes or features.
 ---
 
 A **board** is a `.board/` folder in the project root: `board.json` (the source of truth), `assets/` (images), and a local viewer. You and the human edit the same board. You use the CLI; they use the browser. Each change is one small locked operation, so neither side overwrites the other.
@@ -8,6 +8,8 @@ A **board** is a `.board/` folder in the project root: `board.json` (the source 
 ```bash
 B="python3 $HOME/.claude/skills/visual-board/scripts/board.py"   # `$B <cmd> --help` for every flag
 ```
+
+A board has **tabs**. The first holds decision rows (steps 2–6). A **map** tab shows how the whole project fits together; build and re-sync it with [map.md](references/map.md). `$B tab` lists tabs; `--tab ID` on `row`, `add`, `show` and `snap` picks one.
 
 Read the board only through `$B show`, `$B inbox` and `$B get <id>`. Raw `board.json` is too long for your context. Cite cards by their ids (`n7`, `c12`) in chat and on the board.
 
@@ -84,7 +86,7 @@ Done when: every picked card has a Done card or a newer row below it.
 
 ## Keep the board current during the project
 
-The board is the project's visual memory. While working on a project that has a `.board/`, add a card whenever you produce something visual the user should see: an `attempt` for a try, a `mockup` for an in-context screenshot. Put it under the row it answers, with `--from` set to its parent. Run `$B inbox` at the start of each session. Before ending a working session that changed visuals, post a Done card.
+The board is the project's visual memory. If it has a map tab, re-run the map extractor and `$B sync … --prune` after any change to the schema, routes, loaders or feature list. While working on a project that has a `.board/`, add a card whenever you produce something visual the user should see: an `attempt` for a try, a `mockup` for an in-context screenshot. Put it under the row it answers, with `--from` set to its parent. Run `$B inbox` at the start of each session. Before ending a working session that changed visuals, post a Done card.
 
 ## When the user asks how to use the board
 
@@ -92,6 +94,9 @@ They can:
 - pan by dragging the background or holding Space
 - zoom with Ctrl+wheel or a mouse wheel
 - fit the board to the screen with `F`
+- switch tabs with the tab bar or the keys `1`–`9`
+- hover a card to light up everything connected to it; click to keep it lit; `Esc` clears
+- find a card (a table, a feature) with `/`
 - drag cards to move them
 - pick, reject or reset a card with ✓ / ✗ / ↺ on hover
 - comment by double-clicking a card or empty canvas, or with `C`

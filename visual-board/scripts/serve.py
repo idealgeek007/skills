@@ -25,6 +25,8 @@ VIEWER = os.path.join(os.path.dirname(HERE), "viewer", "index.html")
 def free_port(preferred):
     for port in [preferred] + list(range(preferred + 1, preferred + 50)):
         with socket.socket() as s:
+            # Same option the HTTP server uses, so a port in TIME_WAIT from a recent restart is reused.
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
                 s.bind(("127.0.0.1", port))
                 return port

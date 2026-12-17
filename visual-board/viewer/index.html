@@ -97,6 +97,49 @@
   #editor .row { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--comment-line); }
   #editor button { border: 1px solid var(--comment-line); background: #fff; color: var(--comment-ink); border-radius: 6px; padding: 3px 10px; cursor: pointer; }
 
+  /* tabs, find */
+  #tabs { position: fixed; left: 50%; top: 10px; transform: translateX(-50%); display: flex; gap: 2px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 3px; z-index: 6; box-shadow: 0 2px 10px rgba(0,0,0,.05); }
+  #tabs button { border: 0; background: transparent; border-radius: 7px; padding: 5px 12px; font: 600 12px/18px ui-sans-serif, system-ui, sans-serif; color: var(--muted); cursor: pointer; }
+  #tabs button.on { background: var(--ink); color: #fff; }
+  #tabs button i { font-style: normal; background: var(--comment-line); color: #fff; border-radius: 999px; padding: 0 5px; margin-left: 5px; font-size: 10px; }
+  #find { position: fixed; left: 16px; top: 40px; width: 220px; border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px; font-size: 12px; background: #fff; outline: none; z-index: 6; }
+  #find:focus { border-color: var(--agent); }
+
+  /* map cards */
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+  .chip { font-size: 10.5px; line-height: 16px; padding: 0 7px; border-radius: 999px; background: #f0efeb; color: #4a4944; border: 1px solid #e6e3da; white-space: nowrap; }
+  .chip.t-done, .chip.t-live { background: #e3f6ef; color: #00704f; border-color: #bfe5cc; }
+  .chip.t-planned, .chip.t-later { background: #f1f1f4; color: #6b6a66; }
+  .chip.t-in-progress, .chip.t-branch, .chip.t-not-merged { background: #fff3e0; color: #8a5200; border-color: #f5d9a8; }
+  .chip.t-superseded, .chip.t-unused, .chip.t-gone-from-source { background: #fdebe7; color: #a3311c; border-color: #f3c4b8; }
+  .node.k-zone { background: transparent; border: 1.5px dashed var(--zc, #b9b4a7); box-shadow: none; border-radius: 18px; overflow: visible; z-index: 0; }
+  .node.k-zone::before { content: ""; position: absolute; inset: 0; border-radius: 18px; background: var(--zc, #b9b4a7); opacity: .06; pointer-events: none; }
+  .node.k-zone .ztitle { position: absolute; left: 18px; top: -34px; font: 700 22px/28px ui-sans-serif, system-ui, sans-serif; color: var(--zc, #6b6a66); white-space: nowrap; letter-spacing: -.01em; }
+  .node.k-zone .zsub { position: absolute; left: 20px; top: 12px; right: 20px; color: var(--muted); font-size: 12.5px; white-space: pre-wrap; }
+  .node.k-entity { border-radius: 9px; }
+  .node.k-entity .ehead { height: 32px; padding: 7px 10px; background: var(--ec, #3d4a5c); color: #fff; display: flex; align-items: center; gap: 6px; }
+  .node.k-entity .ehead b { font: 600 12.5px/18px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .node.k-entity .ehead .chip { background: rgba(255,255,255,.18); color: #fff; border-color: transparent; }
+  .node.k-entity .f { height: 21px; display: grid; grid-template-columns: 16px 1fr auto; gap: 4px; padding: 1px 10px; font: 11.5px/20px ui-monospace, SFMono-Regular, Menlo, monospace; border-bottom: 1px solid #f2f1ed; }
+  .node.k-entity .f:last-child { border-bottom: 0; }
+  .node.k-entity .f > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .node.k-entity .f .t { color: #9a978d; font-size: 10.5px; }
+  .node.k-entity .f.pk { background: #fbf8ee; } .node.k-entity .f.pk .n { font-weight: 700; }
+  .node.k-entity .f .fk { color: #3a63c4; font-size: 10.5px; }
+  .node.k-entity .etext { padding: 6px 10px 8px; color: var(--muted); font-size: 11.5px; line-height: 16px; white-space: pre-wrap; }
+  .node.k-component { border-left: 4px solid var(--cc, #c8c3b6); }
+  .node.k-component .body, .node.k-entity .body { padding: 9px 11px; }
+  .node.k-component .title { font-size: 13px; }
+  .node.k-component .text { color: #45443f; font-size: 12px; line-height: 17px; }
+  /* focus highlight */
+  #world.focus .node:not(.nb):not(.k-zone) { opacity: .18; }
+  #world.focus svg#edges path:not(.hl) { opacity: .06; }
+  svg#edges path.hl { stroke-width: 2.6; opacity: 1; }
+  svg#edges.many path { opacity: .35; }
+  svg#edges.many text { display: none; }
+  svg#edges text.hl { display: block; font-weight: 600; }
+  svg#edges path.dashed { stroke-dasharray: 6 5; }
+  .node.match { outline: 3px solid #f5b400; outline-offset: 3px; }
   #lightbox { position: fixed; inset: 0; background: rgba(20,20,20,.85); display: none; align-items: center; justify-content: center; z-index: 20; cursor: zoom-out; }
   #lightbox img { max-width: 94vw; max-height: 94vh; image-rendering: auto; background: #fff; }
   #lightbox.pixel img { image-rendering: pixelated; }
@@ -106,6 +149,8 @@
 <body>
 <div id="viewport"><div id="world"><svg id="edges"></svg></div></div>
 <div id="hud"><h1 id="title">Board</h1><span class="sub" id="rev"></span></div>
+<div id="tabs"></div>
+<input id="find" placeholder="Find a card…  ( / )" autocomplete="off">
 <div id="inbox"></div>
 <div id="empty"><div><b>Empty board</b><br>Ask the agent to add the first row of takes.</div></div>
 <div id="toolbar">
@@ -130,7 +175,10 @@
 const $ = s => document.querySelector(s);
 const vp = $("#viewport"), world = $("#world"), svg = $("#edges");
 let board = null, rev = -1;
-let view = JSON.parse(localStorage.getItem("vb-view:" + location.port) || "null") || { x: 80, y: 80, z: 1 };
+let curTab = new URLSearchParams(location.search).get("tab") || localStorage.getItem("vb-tab:" + location.port) || null;
+const viewKey = () => "vb-view:" + location.port + ":" + curTab;
+let view = { x: 80, y: 80, z: 1 };
+let lockFocus = null, hoverFocus = null, findQ = "", booted = false;
 let tool = "select", showResolved = false, dragging = null, editing = null, spaceDown = false, selected = null;
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -152,26 +200,45 @@ function applyView() {
   vp.style.backgroundPosition = `${view.x}px ${view.y}px`;
   vp.style.backgroundSize = `${24 * view.z}px ${24 * view.z}px`;
   $("#zoom").textContent = Math.round(view.z * 100) + "%";
-  localStorage.setItem("vb-view:" + location.port, JSON.stringify(view));
+  if (curTab) localStorage.setItem(viewKey(), JSON.stringify(view));
 }
 
-function openCommentsCount() {
-  const replies = {};
-  for (const n of board.nodes) if (n.reply_to && n.author === "agent") (replies[n.reply_to] ||= []).push(n);
-  return board.nodes.filter(n => n.kind === "comment" && n.author === "human" && !n.resolved &&
-    !(replies[n.id] || []).some(r => r.created_rev > (n.text_rev ?? n.created_rev))).length;
+function openCommentsCount() { return openComments().length; }
+
+const inTab = n => (n.tab || board.tabs[0].id) === curTab;
+function setTab(id, initial) {
+  if (!board.tabs.some(t => t.id === id)) id = board.tabs[0].id;
+  const changed = id !== curTab;
+  curTab = id; localStorage.setItem("vb-tab:" + location.port, id);
+  const u = new URL(location.href); u.searchParams.set("tab", id); history.replaceState(null, "", u);
+  lockFocus = null; hoverFocus = null;
+  const saved = localStorage.getItem(viewKey());
+  if (saved) { view = JSON.parse(saved); applyView(); }
+  render();
+  if (!saved && (changed || initial)) fit();
 }
+function renderTabs() {
+  const counts = {};
+  for (const c of openComments()) counts[c.tab || board.tabs[0].id] = (counts[c.tab || board.tabs[0].id] || 0) + 1;
+  $("#tabs").style.display = board.tabs.length > 1 ? "flex" : "none";
+  $("#tabs").innerHTML = board.tabs.map(t => `<button data-tab="${esc(t.id)}" class="${t.id === curTab ? "on" : ""}">${esc(t.title)}${counts[t.id] ? `<i>${counts[t.id]}</i>` : ""}</button>`).join("");
+}
+$("#tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setTab(b.dataset.tab); });
+const chips = tags => tags && tags.length ? `<div class="chips">${tags.map(t => `<span class="chip t-${esc(String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-"))}">${esc(t)}</span>`).join("")}</div>` : "";
+const safeColor = c => /^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/.test(c || "") ? c : "";
 
 function render() {
   document.title = board.title + " · board";
+  renderTabs();
   $("#title").textContent = board.title;
-  $("#rev").textContent = `rev ${board.rev} · ${board.nodes.length} cards`;
+  const tabNodes = board.nodes.filter(inTab);
+  $("#rev").textContent = `rev ${board.rev} · ${tabNodes.filter(n => n.kind !== "zone" && n.kind !== "comment").length} cards`;
   const open = openCommentsCount();
   $("#inbox").innerHTML = open ? `<b>${open}</b> comment${open > 1 ? "s" : ""} waiting for the agent` : "No open comments";
-  $("#empty").style.display = board.nodes.length || board.rows.length ? "none" : "flex";
+  $("#empty").style.display = tabNodes.length || board.rows.some(inTab) ? "none" : "flex";
   for (const el of [...world.querySelectorAll(".node, .row-label")]) el.remove();
 
-  for (const r of board.rows) {
+  for (const r of board.rows.filter(inTab)) {
     const members = board.nodes.filter(n => n.row === r.id && n.kind !== "comment");
     const minX = members.length ? Math.min(...members.map(n => n.x)) : 0;
     const el = document.createElement("div");
@@ -181,12 +248,29 @@ function render() {
     world.appendChild(el);
   }
 
-  for (const n of board.nodes) {
+  for (const n of tabNodes.slice().sort((a, b) => (b.kind === "zone") - (a.kind === "zone"))) {
     if (n.kind === "comment" && n.resolved && !showResolved) continue;
     const el = document.createElement("div");
     el.dataset.id = n.id;
     el.style.left = n.x + "px"; el.style.top = n.y + "px"; el.style.width = n.width + "px";
-    if (n.kind === "comment") {
+    if (n.kind === "zone") {
+      el.className = "node k-zone"; el.style.height = n.height + "px";
+      if (safeColor(n.color)) el.style.setProperty("--zc", n.color);
+      el.innerHTML = `<div class="ztitle">${esc(n.title)}</div>${n.text ? `<div class="zsub">${esc(n.text)}</div>` : ""}`;
+    } else if (n.kind === "entity") {
+      el.className = `node k-entity ${selected === n.id ? "sel" : ""}`; el.style.height = n.height + "px";
+      if (safeColor(n.color)) el.style.setProperty("--ec", n.color);
+      el.innerHTML = `<div class="tools"><button data-a="comment" title="Comment on this">💬</button></div>
+        <div class="ehead"><b>${esc(n.title)}</b>${(n.tags || []).map(t => `<span class="chip">${esc(t)}</span>`).join("")}</div>
+        ${(n.fields || []).map(f => `<div class="f ${f.pk ? "pk" : ""}" data-f="${esc(f.name)}" title="${esc([f.name + (f.type ? " · " + f.type : ""), f.fk ? "→ " + f.fk : "", f.note].filter(Boolean).join("\n"))}"><span>${f.pk ? "🔑" : f.fk ? "↗" : ""}</span><span class="n">${esc(f.name)}${f.fk ? ` <span class="fk">→ ${esc(f.fk)}</span>` : ""}</span><span class="t">${esc(f.type)}</span></div>`).join("")}
+        ${n.text ? `<div class="etext">${esc(n.text)}</div>` : ""}`;
+    } else if (n.kind === "component") {
+      el.className = `node k-component ${selected === n.id ? "sel" : ""}`; el.style.height = n.height + "px";
+      if (safeColor(n.color)) el.style.setProperty("--cc", n.color);
+      el.innerHTML = `<div class="tools"><button data-a="comment" title="Comment on this">💬</button></div>
+        <div class="body"><div class="title">${esc(n.title)}</div>${chips(n.tags)}${n.text ? `<div class="text" style="margin-top:4px">${esc(n.text)}</div>` : ""}
+        ${Array.isArray(n.paths) ? `<div class="paths">${n.paths.map(esc).join("\n")}</div>` : ""}</div>`;
+    } else if (n.kind === "comment") {
       el.className = `node comment ${n.author === "agent" ? "agent" : ""} ${n.resolved ? "resolved" : ""}`;
       el.innerHTML = `<div class="tools">${n.resolved ? `<button data-a="reopen" title="Reopen">↺</button>` : `<button data-a="resolve" class="pick" title="Resolve">✓</button>`}</div>
         <div class="body">${esc(n.text)}<div class="meta"><span>${n.id}</span>${n.target ? `<span>on ${n.target}</span>` : ""}${n.resolved ? "<span>resolved</span>" : ""}</div></div>`;
@@ -213,6 +297,7 @@ function render() {
           ${n.text ? `<div class="text">${esc(n.text)}</div>` : ""}
           ${n.risk ? `<div class="risk">${esc(n.risk)}</div>` : ""}
           ${src}
+          ${chips(n.tags)}
           ${Array.isArray(n.paths) ? `<div class="paths">${n.paths.map(esc).join("\n")}</div>` : ""}
           <div class="id">${n.id}</div>
         </div>`;
@@ -220,6 +305,7 @@ function render() {
     world.appendChild(el);
   }
   drawEdges();
+  applyFocus();
 }
 
 function center(n, el) {
@@ -230,10 +316,26 @@ function drawEdges() {
   const els = {};
   for (const el of world.querySelectorAll(".node")) els[el.dataset.id] = el;
   let out = "";
-  const curve = (a, b, ea, eb, cls) => {
+  let extra = "";
+  const fieldY = (n, el, name) => {
+    if (!name || !el) return null;
+    const r = el.querySelector(`.f[data-f="${CSS.escape(name)}"]`);
+    return r ? n.y + r.offsetTop + r.offsetHeight / 2 : null;
+  };
+  const curve = (a, b, ea, eb, cls, fa, fb) => {
     const A = center(a, ea), B = center(b, eb);
     let x1, y1, x2, y2, d;
-    if (b.y > a.y + A.h - 10) { // child below: bottom → top
+    const ya = fieldY(a, ea, fa), yb = fieldY(b, eb, fb);
+    if (ya != null || yb != null) { // field-anchored (ER): leave from the side, at the column's row
+      if (ya != null) A.y = ya;
+      if (yb != null) B.y = yb; else if (b.kind === "entity") B.y = b.y + 16;
+      const sideA = b.x + b.width / 2 >= a.x + a.width / 2;
+      x1 = sideA ? a.x + a.width : a.x; y1 = A.y; x2 = sideA ? b.x : b.x + b.width; y2 = B.y;
+      if (Math.abs(x2 - x1) < 60) { x2 = sideA ? b.x + b.width : b.x; } // overlapping columns: loop round
+      const bend = Math.max(50, Math.abs(x2 - x1) / 2) * (sideA ? 1 : -1);
+      const bendB = (x2 > x1) === sideA ? bend : -bend;
+      d = `M${x1},${y1} C${x1 + bend},${y1} ${x2 - bendB},${y2} ${x2},${y2}`;
+    } else if (b.y > a.y + A.h - 10) { // child below: bottom → top
       x1 = A.x; y1 = a.y + A.h; x2 = B.x; y2 = b.y;
       const m = (y2 - y1) / 2; d = `M${x1},${y1} C${x1},${y1 + m} ${x2},${y2 - m} ${x2},${y2}`;
     } else { // side by side: right → left
@@ -241,15 +343,21 @@ function drawEdges() {
       x1 = leftToRight ? a.x + a.width : a.x; y1 = A.y; x2 = leftToRight ? b.x : b.x + b.width; y2 = B.y;
       const m = (x2 - x1) / 2; d = `M${x1},${y1} C${x1 + m},${y1} ${x2 - m},${y2} ${x2},${y2}`;
     }
-    out += `<path class="${cls || ""}" d="${d}"/>`;
+    out += `<path class="${cls || ""}" d="${d}" data-a="${a.id}" data-b="${b.id}"${extra || ""}/>`;
     return { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
   };
+  let count = 0;
   for (const e of board.edges) {
     const a = byId(e.fromNode), b = byId(e.toNode);
     if (!a || !b || !els[a.id] || !els[b.id]) continue;
-    const mid = curve(a, b, els[a.id], els[b.id], e.style || "");
-    if (e.label) out += `<text x="${mid.x + 4}" y="${mid.y - 4}">${esc(e.label)}</text>`;
+    count++;
+    const col = safeColor(e.color);
+    extra = col ? ` style="stroke:${col}"` : "";
+    const mid = curve(a, b, els[a.id], els[b.id], e.style || "", e.fromField, e.toField);
+    extra = "";
+    if (e.label) out += `<text x="${mid.x + 4}" y="${mid.y - 4}" data-a="${a.id}" data-b="${b.id}"${col ? ` style="fill:${col}"` : ""}>${esc(e.label)}</text>`;
   }
+  svg.classList.toggle("many", count > 40);
   for (const n of board.nodes) {
     if (n.kind !== "comment" || !n.target || !els[n.id]) continue;
     const t = byId(n.target);
@@ -258,13 +366,60 @@ function drawEdges() {
   svg.innerHTML = out;
 }
 
+function applyFocus() {
+  const f = hoverFocus || lockFocus;
+  const q = findQ.trim().toLowerCase();
+  const nb = new Set();
+  if (f) {
+    nb.add(f);
+    for (const e of board.edges) { if (e.fromNode === f) nb.add(e.toNode); if (e.toNode === f) nb.add(e.fromNode); }
+  }
+  let matches = [];
+  if (q) for (const n of board.nodes) if (inTab(n) && n.kind !== "zone" &&
+      [n.title, n.text, n.key, ...(n.tags || []), ...(n.fields || []).map(x => x.name)].join(" ").toLowerCase().includes(q)) { matches.push(n); nb.add(n.id); }
+  world.classList.toggle("focus", !!(f || q));
+  for (const el of world.querySelectorAll(".node")) {
+    el.classList.toggle("nb", nb.has(el.dataset.id));
+    el.classList.toggle("match", !!q && matches.some(m => m.id === el.dataset.id));
+  }
+  for (const el of svg.querySelectorAll("path, text")) {
+    const on = !!f && (el.dataset.a === f || el.dataset.b === f);
+    el.classList.toggle("hl", on);
+  }
+  return matches;
+}
+world.addEventListener("pointerover", e => {
+  const el = e.target.closest(".node"); const id = el && !el.classList.contains("k-zone") ? el.dataset.id : null;
+  if (id !== hoverFocus && !dragging) { hoverFocus = id; applyFocus(); }
+});
+world.addEventListener("pointerleave", () => { hoverFocus = null; applyFocus(); });
+$("#find").addEventListener("input", e => { findQ = e.target.value; applyFocus(); });
+$("#find").addEventListener("keydown", e => {
+  e.stopPropagation();
+  if (e.key === "Escape") { e.target.value = ""; findQ = ""; applyFocus(); e.target.blur(); }
+  if (e.key === "Enter") {
+    const m = applyFocus()[0];
+    if (m) { view.z = Math.max(view.z, 0.9); view.x = innerWidth / 2 - (m.x + m.width / 2) * view.z; view.y = innerHeight / 2 - (m.y + m.height / 2) * view.z; applyView(); }
+  }
+});
+
+function openComments() {
+  const replies = {};
+  for (const n of board.nodes) if (n.reply_to && n.author === "agent") (replies[n.reply_to] ||= []).push(n);
+  return board.nodes.filter(n => n.kind === "comment" && n.author === "human" && !n.resolved &&
+    !(replies[n.id] || []).some(r => r.created_rev > (n.text_rev ?? n.created_rev)));
+}
+
 async function refresh(force) {
   try {
     const { rev: r } = await api("/api/rev");
     $("#sync").className = ""; $("#sync").title = "synced";
     if (!force && r === rev) return;
     if (!force && (dragging || editing)) return; // merge after the gesture ends
-    board = await api("/api/board"); rev = board.rev; render();
+    board = await api("/api/board"); rev = board.rev;
+    if (!booted) { booted = true; setTab(curTab || board.tabs[0].id, true); }
+    else if (!board.tabs.some(t => t.id === curTab)) setTab(board.tabs[0].id, true);
+    else render();
   } catch (e) { $("#sync").className = "err"; $("#sync").title = "server unreachable"; }
 }
 
@@ -276,8 +431,9 @@ function zoomAt(cx, cy, f) {
   view.x = cx - p.x * view.z; view.y = cy - p.y * view.z; applyView();
 }
 function fit() {
-  if (!board || !board.nodes.length) return;
-  const xs = board.nodes.flatMap(n => [n.x, n.x + n.width]), ys = board.nodes.flatMap(n => [n.y - 50, n.y + n.height]);
+  const ns = board ? board.nodes.filter(inTab) : [];
+  if (!ns.length) return;
+  const xs = ns.flatMap(n => [n.x, n.x + n.width]), ys = ns.flatMap(n => [n.y - 50, n.y + n.height]);
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   const W = innerWidth - 80, H = innerHeight - 140;
   view.z = Math.min(1.5, Math.max(0.1, Math.min(W / (x1 - x0), H / (y1 - y0))));
@@ -316,7 +472,7 @@ function commentOn(nodeId, cx, cy) {
 }
 function commentAt(cx, cy) {
   const p = toWorld(cx, cy);
-  openEditor(cx, cy, "", text => sendOp({ op: "add_comment", text, x: Math.round(p.x), y: Math.round(p.y) }));
+  openEditor(cx, cy, "", text => sendOp({ op: "add_comment", text, x: Math.round(p.x), y: Math.round(p.y), tab: curTab }));
 }
 
 // ---------- pointer ----------
@@ -331,7 +487,10 @@ vp.addEventListener("pointerdown", e => {
     setTool("select"); return;
   }
   if (e.target.closest("a")) return;
-  if (nodeEl && tool === "select" && !spaceDown && e.button === 0) {
+  if (nodeEl && nodeEl.classList.contains("k-zone") && tool === "select") {
+    dragging = { kind: "pan", sx: e.clientX, sy: e.clientY, ox: view.x, oy: view.y, zone: true };
+    vp.classList.add("panning");
+  } else if (nodeEl && tool === "select" && !spaceDown && e.button === 0) {
     const n = byId(nodeEl.dataset.id);
     selected = n.id;
     for (const el of world.querySelectorAll(".node.sel")) el.classList.remove("sel");
@@ -341,6 +500,7 @@ vp.addEventListener("pointerdown", e => {
     dragging = { kind: "pan", sx: e.clientX, sy: e.clientY, ox: view.x, oy: view.y };
     vp.classList.add("panning");
   }
+  if (dragging) dragging.t0 = { x: e.clientX, y: e.clientY };
   vp.setPointerCapture(e.pointerId);
 });
 vp.addEventListener("pointermove", e => {
@@ -355,8 +515,10 @@ vp.addEventListener("pointermove", e => {
 });
 vp.addEventListener("pointerup", async () => {
   const d = dragging; dragging = null; vp.classList.remove("panning");
-  if (d && d.kind === "node" && d.moved) await sendOp({ op: "move", id: d.n.id, x: d.n.x, y: d.n.y });
-  else refresh();
+  if (d && d.kind === "node" && d.moved) return sendOp({ op: "move", id: d.n.id, x: d.n.x, y: d.n.y });
+  if (d && d.kind === "node") { lockFocus = lockFocus === d.n.id ? null : d.n.id; applyFocus(); }      // click: pin highlight
+  else if (d && d.kind === "pan" && Math.abs(d.ox - view.x) + Math.abs(d.oy - view.y) < 3) { lockFocus = null; applyFocus(); }
+  refresh();
 });
 vp.addEventListener("dblclick", e => {
   const nodeEl = e.target.closest(".node");
@@ -395,7 +557,9 @@ addEventListener("keydown", e => {
   if (e.key === "r") toggleResolved();
   if (e.key === "=" || e.key === "+") zoomAt(innerWidth / 2, innerHeight / 2, 1.2);
   if (e.key === "-") zoomAt(innerWidth / 2, innerHeight / 2, 1 / 1.2);
-  if (e.key === "Escape") { $("#lightbox").style.display = "none"; setTool("select"); }
+  if (e.key === "Escape") { $("#lightbox").style.display = "none"; setTool("select"); lockFocus = null; applyFocus(); }
+  if (e.key === "/") { e.preventDefault(); $("#find").focus(); }
+  if (/^[1-9]$/.test(e.key) && board && board.tabs[+e.key - 1]) setTab(board.tabs[+e.key - 1].id);
 });
 addEventListener("keyup", e => { if (e.key === " ") { spaceDown = false; if (tool !== "hand") vp.classList.remove("hand"); } });
 function toggleResolved() { showResolved = !showResolved; $("#t-resolved").classList.toggle("on", showResolved); render(); }
@@ -408,9 +572,8 @@ $("#t-out").onclick = () => zoomAt(innerWidth / 2, innerHeight / 2, 1 / 1.2);
 $("#t-fit").onclick = fit;
 $("#t-resolved").onclick = toggleResolved;
 
-const firstVisit = !localStorage.getItem("vb-view:" + location.port);
-setTool("select"); applyView();
-refresh(true).then(() => { if (firstVisit) fit(); });
+setTool("select");
+refresh(true);
 setInterval(refresh, 1500);
 </script>
 </body>
