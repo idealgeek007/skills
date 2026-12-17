@@ -330,6 +330,24 @@ def cmd_sync(args):
           f"{r['edges']} edges" + (f"; kept for comments: {' '.join(r['kept_for_comments'])}" if r["kept_for_comments"] else ""))
 
 
+def cmd_check(args):
+    b = bl.load(board_dir(args))
+    tabs = [t["id"] for t in b["tabs"]] if args.all else [args.tab or b["tabs"][0]["id"]]
+    bad = 0
+    for tid in tabs:
+        if not bl.tab_by_id(b, tid):
+            die(f"no tab {tid}")
+        r = bl.layout_check(b, tid)
+        print(f"{tid}: {r['cards']} cards, {r['edges']} always-on edges, fit zoom {r['fit_zoom']}"
+              + ("  OK" if not r["problems"] else f"  {len(r['problems'])} problem(s)"))
+        for p in r["problems"][:25]:
+            print("  - " + p)
+        if len(r["problems"]) > 25:
+            print(f"  … {len(r['problems']) - 25} more")
+        bad += len(r["problems"])
+    sys.exit(1 if bad else 0)
+
+
 def cmd_get(args):
     b = bl.load(board_dir(args))
     n = bl.node_by_id(b, args.id)
@@ -371,6 +389,11 @@ def main():
     s.add_argument("spec")
     s.add_argument("--prune", action="store_true", help="remove keyed cards/edges missing from the spec (cards with comments are kept)")
     s.set_defaults(fn=cmd_sync)
+
+    s = sub.add_parser("check", help="layout check: card/edge budget, spacing, zone titles, fit zoom (exit 1 on problems)")
+    s.add_argument("--tab")
+    s.add_argument("--all", action="store_true")
+    s.set_defaults(fn=cmd_check)
 
     s = sub.add_parser("row", help="add a row (one stage / one axis of variation); prints row id")
     s.add_argument("title")

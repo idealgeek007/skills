@@ -348,8 +348,8 @@ def estimate_height(w, has_img, fields):
         h += 24
     if has_img:
         h += int(w * 0.75) + 8
-    else:
-        h += 24  # room for the kind/status badge
+    elif fields.get("kind") not in ("component", "zone"):
+        h += 24  # room for the kind/status badge (component cards have none)
     return max(h, 80)
 
 
@@ -657,6 +657,8 @@ def _apply_rich(node, spec):
         node["color"] = _color(spec.get("color"))
     if spec.get("key"):
         node["key"] = str(spec["key"])[:120]
+    if "detail" in spec:  # long text shown on hover, so the card itself stays short
+        node["detail"] = str(spec.get("detail") or "")[:1500]
     if node.get("kind") == "zone":
         node["status"] = None
 
@@ -732,7 +734,8 @@ def op_sync(board_dir, board, op, author):
             old_edges[key] = e  # a repeated key in the same spec updates this edge instead of adding another
         e.update({"fromNode": a["id"], "toNode": b["id"], "label": str(spec.get("label", ""))[:40],
                   "style": style, "color": _color(spec.get("color")),
-                  "fromField": str(spec.get("from_field", ""))[:60], "toField": str(spec.get("to_field", ""))[:60]})
+                  "fromField": str(spec.get("from_field", ""))[:60], "toField": str(spec.get("to_field", ""))[:60],
+                  "quiet": bool(spec.get("quiet"))})
     kept, removed = [], 0
     if op.get("prune"):
         targeted = {n.get("target") for n in board["nodes"] if n["kind"] == "comment"}
@@ -799,3 +802,75 @@ def thread(board, comment):
             continue
         return c, t, list(reversed(chain))
     return comment, None, list(reversed(chain))
+
+
+# ---------- layout check (map tabs) ----------
+# Mirrors the viewer: fit() frames the tab in a 1280x800 window minus the fixed UI
+# (top bar 80px, toolbar 80px, 40px sides); zone titles sit 34px above the zone frame,
+# zone subtitles take the first ~50px inside it.
+FIT_W, FIT_H = 1280 - 80, 800 - 160
+LIMITS = {"cards": 40, "edges": 30, "fit_zoom": 0.35, "gap": 40}
+
+
+def _rect(n):
+    return (n["x"], n["y"], n["x"] + n["width"], n["y"] + n.get("height", 0))
+
+
+def _hit(a, b, gap=0):
+    return a[0] < b[2] + gap and b[0] < a[2] + gap and a[1] < b[3] + gap and b[1] < a[3] + gap
+
+
+def _inside(a, b):
+    return a[0] >= b[0] and a[1] >= b[1] and a[2] <= b[2] and a[3] <= b[3]
+
+
+def layout_check(board, tid, limits=None):
+    """Problems that make a tab unreadable: too many cards or always-on edges, cards closer
+    than the gap, cards over zone titles/subtitles, zones crossing, a fit zoom too small to read."""
+    L = dict(LIMITS, **(limits or {}))
+    ns = [n for n in board["nodes"] if n.get("tab") == tid and not (n["kind"] == "comment")]
+    cards = [n for n in ns if n["kind"] != "zone"]
+    zones = [n for n in ns if n["kind"] == "zone"]
+    ids = {n["id"] for n in ns}
+    loud = [e for e in board["edges"] if e.get("tab") == tid and not e.get("quiet") and e["fromNode"] in ids]
+    out = []
+    if len(cards) > L["cards"]:
+        out.append(f"{len(cards)} cards (limit {L['cards']}): split this tab")
+    if len(loud) > L["edges"]:
+        out.append(f"{len(loud)} always-on edges (limit {L['edges']}): mark detail edges quiet")
+    g = L["gap"]
+    for i, a in enumerate(cards):
+        for b in cards[i + 1:]:
+            if _hit(_rect(a), _rect(b), g):
+                out.append(f"too close (<{g}px): {a.get('key') or a['id']} / {b.get('key') or b['id']}")
+    for z in zones:
+        zr = _rect(z)
+        title = (z["x"], z["y"] - 40, z["x"] + 18 + len(z.get("title", "")) * 14, z["y"])
+        head = (z["x"], z["y"], z["x"] + z["width"], z["y"] + (56 if z.get("text") else 20))
+        for c in cards:
+            r = _rect(c)
+            if _hit(r, title, 8):
+                out.append(f"{c.get('key') or c['id']} covers zone title '{z['title']}'")
+            elif _inside(r, zr) and _hit(r, head):
+                out.append(f"{c.get('key') or c['id']} covers the subtitle of '{z['title']}'")
+            elif _hit(r, zr) and not _inside(r, zr):
+                out.append(f"{c.get('key') or c['id']} straddles the edge of zone '{z['title']}'")
+        for z2 in zones:
+            if z2 is z:
+                continue
+            r2 = _rect(z2)
+            t2 = (z2["x"], z2["y"] - 40, z2["x"] + 18 + len(z2.get("title", "")) * 14, z2["y"])
+            if _inside(r2, zr):
+                continue
+            if z["id"] < z2["id"] and _hit(zr, r2, g) and not _inside(zr, r2):
+                out.append(f"zones too close or crossing: '{z['title']}' / '{z2['title']}'")
+            if not _inside(r2, zr) and _hit(zr, t2) and not _inside(zr, r2):
+                out.append(f"zone '{z['title']}' covers the title of '{z2['title']}'")
+    zoom = 1.5
+    if ns:
+        x0 = min(n["x"] for n in ns); x1 = max(n["x"] + n["width"] for n in ns)
+        y0 = min(n["y"] - 50 for n in ns); y1 = max(n["y"] + n.get("height", 0) for n in ns)
+        zoom = min(1.5, FIT_W / max(1, x1 - x0), FIT_H / max(1, y1 - y0))
+        if zoom < L["fit_zoom"]:
+            out.append(f"fit zoom {zoom:.2f} (min {L['fit_zoom']}): text unreadable when the tab opens; split it or tighten it")
+    return {"cards": len(cards), "edges": len(loud), "fit_zoom": round(zoom, 2), "problems": out}

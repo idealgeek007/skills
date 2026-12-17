@@ -99,7 +99,7 @@
 
   /* tabs, find */
   #tabs { position: fixed; left: 50%; top: 10px; transform: translateX(-50%); display: flex; gap: 2px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 3px; z-index: 6; box-shadow: 0 2px 10px rgba(0,0,0,.05); }
-  #tabs button { border: 0; background: transparent; border-radius: 7px; padding: 5px 12px; font: 600 12px/18px ui-sans-serif, system-ui, sans-serif; color: var(--muted); cursor: pointer; }
+  #tabs button { white-space: nowrap; border: 0; background: transparent; border-radius: 7px; padding: 5px 12px; font: 600 12px/18px ui-sans-serif, system-ui, sans-serif; color: var(--muted); cursor: pointer; }
   #tabs button.on { background: var(--ink); color: #fff; }
   #tabs button i { font-style: normal; background: var(--comment-line); color: #fff; border-radius: 999px; padding: 0 5px; margin-left: 5px; font-size: 10px; }
   #find { position: fixed; left: 16px; top: 40px; width: 220px; border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px; font-size: 12px; background: #fff; outline: none; z-index: 6; }
@@ -139,6 +139,7 @@
   svg#edges.many text { display: none; }
   svg#edges text.hl { display: block; font-weight: 600; }
   svg#edges path.dashed { stroke-dasharray: 6 5; }
+  svg#edges .quiet:not(.hl) { display: none; }
   .node.match { outline: 3px solid #f5b400; outline-offset: 3px; }
   #lightbox { position: fixed; inset: 0; background: rgba(20,20,20,.85); display: none; align-items: center; justify-content: center; z-index: 20; cursor: zoom-out; }
   #lightbox img { max-width: 94vw; max-height: 94vh; image-rendering: auto; background: #fff; }
@@ -200,20 +201,23 @@ function applyView() {
   vp.style.backgroundPosition = `${view.x}px ${view.y}px`;
   vp.style.backgroundSize = `${24 * view.z}px ${24 * view.z}px`;
   $("#zoom").textContent = Math.round(view.z * 100) + "%";
-  if (curTab) localStorage.setItem(viewKey(), JSON.stringify(view));
+  if (curTab && board) localStorage.setItem(viewKey(), JSON.stringify({ ...view, sig: layoutSig() }));
 }
 
 function openCommentsCount() { return openComments().length; }
 
 const inTab = n => (n.tab || board.tabs[0].id) === curTab;
+// synced (keyed) cards only: a re-sync that moves or adds cards changes it; the human's own edits don't
+const layoutSig = () => { const k = board.nodes.filter(n => inTab(n) && n.key); return k.length ? k.length + ":" + Math.min(...k.map(n => n.x)) + ":" + Math.max(...k.map(n => n.x + n.width)) + ":" + Math.max(...k.map(n => n.y + n.height)) : ""; };
 function setTab(id, initial) {
   if (!board.tabs.some(t => t.id === id)) id = board.tabs[0].id;
   const changed = id !== curTab;
   curTab = id; localStorage.setItem("vb-tab:" + location.port, id);
   const u = new URL(location.href); u.searchParams.set("tab", id); history.replaceState(null, "", u);
   lockFocus = null; hoverFocus = null;
-  const saved = localStorage.getItem(viewKey());
-  if (saved) { view = JSON.parse(saved); applyView(); }
+  let saved = JSON.parse(localStorage.getItem(viewKey()) || "null");
+  if (saved && saved.sig !== layoutSig()) saved = null; // the layout changed (e.g. a re-sync): start fitted
+  if (saved) { view = { x: saved.x, y: saved.y, z: saved.z }; applyView(); }
   render();
   if (!saved && (changed || initial)) fit();
 }
@@ -264,12 +268,14 @@ function render() {
         <div class="ehead"><b>${esc(n.title)}</b>${(n.tags || []).map(t => `<span class="chip">${esc(t)}</span>`).join("")}</div>
         ${(n.fields || []).map(f => `<div class="f ${f.pk ? "pk" : ""}" data-f="${esc(f.name)}" title="${esc([f.name + (f.type ? " · " + f.type : ""), f.fk ? "→ " + f.fk : "", f.note].filter(Boolean).join("\n"))}"><span>${f.pk ? "🔑" : f.fk ? "↗" : ""}</span><span class="n">${esc(f.name)}${f.fk ? ` <span class="fk">→ ${esc(f.fk)}</span>` : ""}</span><span class="t">${esc(f.type)}</span></div>`).join("")}
         ${n.text ? `<div class="etext">${esc(n.text)}</div>` : ""}`;
+      if (n.detail) el.title = n.detail;
     } else if (n.kind === "component") {
       el.className = `node k-component ${selected === n.id ? "sel" : ""}`; el.style.height = n.height + "px";
       if (safeColor(n.color)) el.style.setProperty("--cc", n.color);
       el.innerHTML = `<div class="tools"><button data-a="comment" title="Comment on this">💬</button></div>
         <div class="body"><div class="title">${esc(n.title)}</div>${chips(n.tags)}${n.text ? `<div class="text" style="margin-top:4px">${esc(n.text)}</div>` : ""}
         ${Array.isArray(n.paths) ? `<div class="paths">${n.paths.map(esc).join("\n")}</div>` : ""}</div>`;
+      if (n.detail) el.title = n.detail;
     } else if (n.kind === "comment") {
       el.className = `node comment ${n.author === "agent" ? "agent" : ""} ${n.resolved ? "resolved" : ""}`;
       el.innerHTML = `<div class="tools">${n.resolved ? `<button data-a="reopen" title="Reopen">↺</button>` : `<button data-a="resolve" class="pick" title="Resolve">✓</button>`}</div>
@@ -335,7 +341,7 @@ function drawEdges() {
       const bend = Math.max(50, Math.abs(x2 - x1) / 2) * (sideA ? 1 : -1);
       const bendB = (x2 > x1) === sideA ? bend : -bend;
       d = `M${x1},${y1} C${x1 + bend},${y1} ${x2 - bendB},${y2} ${x2},${y2}`;
-    } else if (b.y > a.y + A.h - 10) { // child below: bottom → top
+    } else if (b.y > a.y + A.h - 10 && !(mapTab() && (b.x >= a.x + a.width + 20 || b.x + b.width <= a.x - 20))) { // child below: bottom → top (map tabs: only when the columns overlap, so arrows never cut down through a stack)
       x1 = A.x; y1 = a.y + A.h; x2 = B.x; y2 = b.y;
       const m = (y2 - y1) / 2; d = `M${x1},${y1} C${x1},${y1 + m} ${x2},${y2 - m} ${x2},${y2}`;
     } else { // side by side: right → left
@@ -353,9 +359,11 @@ function drawEdges() {
     count++;
     const col = safeColor(e.color);
     extra = col ? ` style="stroke:${col}"` : "";
-    const mid = curve(a, b, els[a.id], els[b.id], e.style || "", e.fromField, e.toField);
+    const q = e.quiet ? " quiet" : "";
+    if (e.quiet) count--;
+    const mid = curve(a, b, els[a.id], els[b.id], (e.style || "") + q, e.fromField, e.toField);
     extra = "";
-    if (e.label) out += `<text x="${mid.x + 4}" y="${mid.y - 4}" data-a="${a.id}" data-b="${b.id}"${col ? ` style="fill:${col}"` : ""}>${esc(e.label)}</text>`;
+    if (e.label) out += `<text class="${q}" x="${mid.x + 4}" y="${mid.y - 4}" data-a="${a.id}" data-b="${b.id}"${col ? ` style="fill:${col}"` : ""}>${esc(e.label)}</text>`;
   }
   svg.classList.toggle("many", count > 40);
   for (const n of board.nodes) {
@@ -378,7 +386,7 @@ function applyFocus() {
   }
   let matches = [];
   if (q) for (const n of board.nodes) if (inTab(n) && n.kind !== "zone" &&
-      [n.title, n.text, n.key, ...(n.tags || []), ...(n.fields || []).map(x => x.name)].join(" ").toLowerCase().includes(q)) { matches.push(n); nb.add(n.id); }
+      [n.title, n.text, n.key, n.detail, ...(n.tags || []), ...(n.fields || []).map(x => x.name)].join(" ").toLowerCase().includes(q)) { matches.push(n); nb.add(n.id); }
   world.classList.toggle("focus", !!(f || q));
   for (const el of world.querySelectorAll(".node")) {
     el.classList.toggle("nb", nb.has(el.dataset.id));
@@ -437,9 +445,9 @@ function fit() {
   if (!ns.length) return;
   const xs = ns.flatMap(n => [n.x, n.x + n.width]), ys = ns.flatMap(n => [n.y - 50, n.y + n.height]);
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  const W = innerWidth - 80, H = innerHeight - 140;
+  const W = innerWidth - 80, H = innerHeight - 160; // keep clear of the top bar and the toolbar (layout_check mirrors this)
   view.z = Math.min(1.5, Math.max(0.1, Math.min(W / (x1 - x0), H / (y1 - y0))));
-  view.x = 40 + (W - (x1 - x0) * view.z) / 2 - x0 * view.z; view.y = 50 + (H - (y1 - y0) * view.z) / 2 - y0 * view.z;
+  view.x = 40 + (W - (x1 - x0) * view.z) / 2 - x0 * view.z; view.y = 80 + (H - (y1 - y0) * view.z) / 2 - y0 * view.z;
   applyView();
 }
 

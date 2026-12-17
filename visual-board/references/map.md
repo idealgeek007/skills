@@ -1,53 +1,86 @@
-# Project map tab
+# Project map tabs
 
-A **map** is a second tab on the board that shows how the whole project fits together:
+A **map** shows how the whole project fits together:
 - architecture
 - data sources and loaders
-- every database table with its columns
+- database tables
 - screens
 - features
 
 Cards are real board nodes, so the human can comment on a single table or feature. Re-syncing updates the cards in place.
 
-## 1. Derive every card and arrow from the code
+**The rule that matters most:** each tab must be readable when it opens. Don't put everything on one canvas. 150 cards and 270 arrows on one tab is a hairball nobody can read, even when no two cards overlap. Build **several small tabs**, overview first, and put detail behind hover.
 
-Write an extractor script in a scratch folder outside the project and outside this skill. It reads the project's files and writes a sync spec (format below). Every card and every arrow must come from a file you can name. Don't link two things because they sound related.
+## 1. Split the map into tabs
+
+One spec per tab. Typical set (drop the ones the project doesn't have):
+
+| Tab | Cards | Arrows |
+|---|---|---|
+| **Overview** | people/clients → app parts → one card per database area → where it runs. About 10–20 cards. | Request and data flow, labelled. Under 10. |
+| **Data flow** | sources → loaders/jobs/APIs that write data → database areas (one card each) | Source → loader, loader → area it writes. Mark side-effect writes (audit rows) `quiet`. |
+| **Tables** (one tab per ~20 tables) | Compact table cards grouped in area zones | FK arrows within the tab; joins with no FK `quiet` |
+| **Screens** | Pages grouped by section; roles as tags | None; put "built by F-xxx" and tables used in `detail` |
+| **Roadmap** | Features by phase. A finished phase collapses into one summary card. | None |
+
+**Budget per tab (`$B check` enforces it):**
+- at most 40 cards
+- at most 30 always-on arrows
+- at least 40px between cards
+- nothing on a zone title or subtitle
+- **fit zoom of at least 0.35** in a 1280×800 window
+
+If a tab fails, split it or summarise. Don't shrink the gaps.
+
+## 2. Derive every card and arrow from the code
+
+Write an extractor in a scratch folder outside the project and outside this skill. It reads the project's files and writes one spec per tab. Every card and arrow must come from a file you can name. Don't link two things because they sound related.
 
 | Layer | Read it from | Arrows |
 |---|---|---|
-| Tables, columns, PK/FK | Schema files (ORM models, migrations, `schema.prisma`, Drizzle/SQLAlchemy/Django models), parsed, not regexed per line: handle spreads/mixins, composite keys, table-level foreign keys | FK: from the column (`from_field`) to the target column (`to_field`), solid |
-| Joins with no FK | Shared key columns (e.g. an external id stored in several tables) | Dashed, labelled by the column |
-| Loaders / jobs / APIs | Scripts and route handlers, plus the modules they import. Count real writes (`insert/update/delete`, SQL `INSERT/COPY/UPDATE`). Follow cross-module imports only for writer-named functions | Loader → table it writes |
-| Sources | Script headers and docs that say what file or API each loader reads | Source → loader |
-| Screens | Route files; roles from the permission checks they call | Feature → screen |
-| Features / decisions | The project record (e.g. `docs/PROJECT.md`): id, phase, status, and its files column | Feature → screen, script or table its files touch |
+| Tables, columns, PK/FK | Schema files (ORM models, migrations, `schema.prisma`, Drizzle/SQLAlchemy/Django models), parsed, not regexed per line: handle spreads/mixins, composite keys, table-level foreign keys | FK: from the column (`from_field`) to the target column (`to_field`) |
+| Joins with no FK | Shared key columns (e.g. an external id stored in several tables) | Dashed, `quiet` |
+| Loaders / jobs / APIs | Scripts and route handlers plus the modules they import. Count real writes (`insert/update/delete`, SQL `INSERT/COPY/UPDATE`). Follow cross-module imports only for writer-named functions. Leave out tooling that writes nothing (migrations, setup). | Loader → area it writes |
+| Sources | Script headers and docs that say what each loader reads | Source → loader |
+| Screens | Route files; roles from the permission check that gates the page | (in `detail`) |
+| Features / decisions | The project record (e.g. `docs/PROJECT.md`): id, phase, status, files column | (in `detail`) |
 | Architecture | Agent docs, deploy docs, Dockerfiles, compose files | Request and data flow |
 
-Stamp the map with `branch@sha (date)` in a legend card and in the architecture zone. If the newest code is on a feature branch, check what it contains with `git merge-base --is-ancestor`, and label features that are not merged yet.
+Stamp `branch@sha (date)` in a legend note. If the newest code is on a feature branch, label features whose files are missing on main ("not on main"). Say which cards are hand-written from docs rather than derived.
 
-## 2. Lay it out as zones
+## 3. Keep cards short; detail on hover
+
+- **Card text:** a title plus at most ~2 short lines (≤ 90 characters). Everything else goes in `detail`, which the viewer shows as a hover tooltip and `/` find searches.
+- **Table cards:** PK and FK columns first, up to about 7 rows, then one `+N more columns` row whose `note` lists the rest. Put the table's description in `detail`.
+- **Arrows:** `"quiet": true` hides an arrow until its card is hovered or clicked. Use it for every arrow that isn't the main story of the tab.
+
+## 4. Lay it out
 
 Place cards with explicit `x`/`y`. Rows are for decision tabs, not for maps.
 
-- **Flow left → right:** sources → loaders → database (one zone per domain) → screens → features grouped by phase. Architecture goes in a band above.
-- **Sizes:** compute each card's height with the board's own formula (`estimate_height` in `scripts/boardlib.py`) before stacking. Otherwise cards overlap.
-- **Check overlaps:** after syncing, check for overlapping cards and for cards outside their zone. Then `snap --tab map` and look at it.
-- **Colours:** one per domain zone. Table cards take their domain's colour. Edges use one colour per kind, and the legend card says what each colour means.
+- **Flow left → right in columns.** Put a parent before its children: sources before loaders, a referenced table before the tables that point at it. Then arrows run one way and don't cut through stacks. Arrows between two columns are drawn side to side; arrows inside one column go down.
+- **Zones:**
+  - The title sits 34px above the frame, the subtitle inside the top ~56px. Start cards 76px below the zone top.
+  - Leave 110px between zones and 48px between cards.
+- **Sizes:** compute each card's height with the board's own formula (`estimate_height` in `scripts/boardlib.py`) before stacking.
+- **Shape:** aim for a landscape block near 16:10. A tab that is one long strip opens at a tiny zoom. Wrap small zones into a grid.
+- **Colours:** one per area. Table and area cards take their area's colour, and arrows take one colour per kind.
 
-## 3. Sync spec
+## 5. Sync spec
 
 ```json
-{"tab": {"id": "map", "title": "Project map"},
+{"tab": {"id": "data", "title": "Tables"},
  "nodes": [
-  {"key": "zone:db", "kind": "zone", "title": "Database", "text": "subtitle", "x": 0, "y": 0, "width": 900, "height": 600, "color": "#2f6fe4"},
-  {"key": "table:user", "kind": "entity", "title": "user", "x": 20, "y": 60, "width": 268, "color": "#5b6472",
-   "text": "One row per account.", "fields": [{"name": "id", "type": "uuid", "pk": true},
-   {"name": "team_id", "type": "uuid", "fk": "team.id", "note": "tooltip text"}]},
-  {"key": "page:/users", "kind": "component", "title": "/users", "text": "…", "tags": ["admin"], "color": "#3d4a5c", "x": 0, "y": 0, "width": 320}
+  {"key": "zone:auth", "kind": "zone", "title": "Accounts", "text": "subtitle", "x": 0, "y": 0, "width": 640, "height": 420, "color": "#2f6fe4"},
+  {"key": "table:user", "kind": "entity", "title": "user", "x": 28, "y": 76, "width": 250, "color": "#2f6fe4",
+   "detail": "One row per account.", "fields": [{"name": "id", "type": "uuid", "pk": true},
+   {"name": "team_id", "type": "uuid", "fk": "team.id"}, {"name": "+6 more columns", "note": "email, name, …"}]},
+  {"key": "page:/users", "kind": "component", "title": "/users", "text": "Admin list of accounts.", "tags": ["admin"],
+   "detail": "Built by F-011. Uses: user, session.", "color": "#3d4a5c", "x": 0, "y": 0, "width": 280}
  ],
  "edges": [
   {"key": "fk:user.team_id", "from": "table:user", "to": "table:team", "from_field": "team_id", "to_field": "id", "color": "#55607a"},
-  {"key": "join:x.ext_id", "from": "table:x", "to": "table:y", "style": "dashed", "label": "ext_id"}
+  {"key": "join:x.ext_id", "from": "table:x", "to": "table:y", "style": "dashed", "quiet": true}
  ]}
 ```
 
@@ -56,18 +89,22 @@ Place cards with explicit `x`/`y`. Rows are for decision tabs, not for maps.
   - `entity`: a table card with columns.
   - `component`: a titled card with tags and a colour bar.
   - Any normal kind also works.
-- **`key`** is the identity. Keep keys stable across runs (`table:<name>`, `page:<route>`, `feat:<id>`), so ids, comments and the human's drag positions survive a re-sync.
+- **Node fields:** `detail` is hover text. Edge fields: `quiet` means the edge is shown on focus only.
+- **`key`** is the identity. Keep keys stable across runs (`table:<name>`, `page:<route>`, `feat:<id>`), so ids, comments and the human's drag positions survive a re-sync. Keys are per tab.
 - **Tags** with these words get colours: `done`, `live`, `planned`, `later`, `in progress`, `branch`, `not merged`, `superseded`, `unused`.
 
-Run it:
+Run it, check it, look at it:
 
 ```bash
-$B sync spec.json --prune
-$B snap --tab map
+for t in overview flow data screens roadmap; do $B sync out/$t.json --prune; done
+$B check --all          # exit 1 on any problem: fix the layout, not the limits
+$B snap --tab overview  # and every other tab: read the image before handing over
 ```
 
-`--prune` removes cards and edges that are no longer in the spec. A card with a comment on it is kept and tagged `gone from source`.
+- **`--prune`:** removes cards and edges that are no longer in the spec. A card with a comment on it is kept and tagged `gone from source`.
+- **`check`:** works from the stored geometry. Also look at each snap for arrows that cut through cards and for text that overflows its card.
+- **Opening view:** the viewer opens a tab fitted. After a re-sync moves the cards, it drops the saved view.
 
-## 4. Keep it current
+## 6. Keep it current
 
-Re-run the extractor and `$B sync … --prune` whenever the schema, routes, loaders or the feature list change. Do it before posting a Done card that changed any of them. Human comments on map cards come through `$B inbox` like any other comment, tagged with the tab.
+Re-run the extractor, sync and `check` whenever the schema, routes, loaders or feature list change. Do it before posting a Done card that changed any of them. Human comments on map cards come through `$B inbox` like any other comment, tagged with the tab.

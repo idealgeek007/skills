@@ -9,7 +9,7 @@ A **board** is a `.board/` folder in the project root: `board.json` (the source 
 B="python3 $HOME/.claude/skills/visual-board/scripts/board.py"   # `$B <cmd> --help` for every flag
 ```
 
-A board has **tabs**. The first holds decision rows (steps 2–6). A **map** tab shows how the whole project fits together; build and re-sync it with [map.md](references/map.md). `$B tab` lists tabs; `--tab ID` on `row`, `add`, `show` and `snap` picks one.
+A board has **tabs**. The first holds decision rows (steps 2–6). The **map** is a set of small tabs: Overview, Data flow, Tables, Screens and Roadmap. Together they show how the whole project fits together. Build and re-sync them with [map.md](references/map.md). Each tab must be readable when it opens: `$B check --all` fails on crowded tabs, overlaps or a tiny fit zoom. `$B tab` lists tabs; `--tab ID` on `row`, `add`, `show` and `snap` picks one.
 
 Read the board only through `$B show`, `$B inbox` and `$B get <id>`. Raw `board.json` is too long for your context. Cite cards by their ids (`n7`, `c12`) in chat and on the board.
 
@@ -48,7 +48,7 @@ Done when: every take in the row has an image, an idea line, and a Risk you wrot
 
 ## 3. Look at the board
 
-Run `$B snap` and Read the PNG it prints. Fix overlaps (`$B move id x y`), Risk lines that don't match their image, and takes that look alike (replace them).
+Run `$B check` and `$B snap`, and Read the PNG it prints. Fix overlaps (`$B move id x y`), Risk lines that don't match their image, and takes that look alike (replace them).
 
 Done when: the screenshot shows every row readable, with no card covering another.
 
@@ -86,7 +86,7 @@ Done when: every picked card has a Done card or a newer row below it.
 
 ## Keep the board current during the project
 
-The board is the project's visual memory. If it has a map tab, re-run the map extractor and `$B sync … --prune` after any change to the schema, routes, loaders or feature list. While working on a project that has a `.board/`, add a card whenever you produce something visual the user should see: an `attempt` for a try, a `mockup` for an in-context screenshot. Put it under the row it answers, with `--from` set to its parent. Run `$B inbox` at the start of each session. Before ending a working session that changed visuals, post a Done card.
+The board is the project's visual memory. If it has map tabs, re-run the map extractor, `$B sync … --prune` and `$B check --all` after any change to the schema, routes, loaders or feature list. While working on a project that has a `.board/`, add a card whenever you produce something visual the user should see: an `attempt` for a try, a `mockup` for an in-context screenshot. Put it under the row it answers, with `--from` set to its parent. Run `$B inbox` at the start of each session. Before ending a working session that changed visuals, post a Done card.
 
 ## When the user asks how to use the board
 
@@ -95,7 +95,7 @@ They can:
 - zoom with Ctrl+wheel or a mouse wheel
 - fit the board to the screen with `F`
 - switch tabs with the tab bar or the keys `1`–`9`
-- hover a card to light up everything connected to it; click to keep it lit; `Esc` clears
+- hover a card to light up everything connected to it and read its full description; click to keep it lit; `Esc` clears
 - find a card (a table, a feature) with `/`
 - drag cards to move them
 - pick, reject or reset a card with ✓ / ✗ / ↺ on hover
